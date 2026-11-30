@@ -50,7 +50,7 @@ namespace XUnitTest.Devops.AnalyticsTool.Capture
 
         public SastCaptureServiceTests()
         {
-            _secret.SetupGet(s => s.SastBasicAuthToken).Returns(Token);
+            _secret.SetupGet(s => s.SonarQubeToken).Returns(Token);
             _config = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string> { ["SastToolsApiBaseUri"] = "https://sonar.example.com/api/" })
                 .Build();

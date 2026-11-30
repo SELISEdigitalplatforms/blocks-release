@@ -175,7 +175,7 @@ namespace XUnitTest.Devops.Deployment
         public async Task BuildFinished_SendsToStarterAndProjectPeople(string status, bool success)
         {
             GivenBuild(new Build { ItemId = "b1", RepoId = "r1", CreatedBy = "starter", Events = new() });
-            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, new PipelineRunStatus { Status = status });
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, status);
 
             var s = _sent.Single();
             s.Config.Should().Be("release-build-finished");
@@ -191,7 +191,7 @@ namespace XUnitTest.Devops.Deployment
         {
             GivenBuild(new Build { ItemId = "b1", RepoId = "r1", CreatedBy = "starter", Events = new() });
             NotifierThrows();
-            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, new PipelineRunStatus { Status = "Succeeded" });
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, "Succeeded");
             _f.RepoRepo.Verify(r => r.UpdateRepo(It.IsAny<RepoUpdateRequest>(), Tenant), Times.Once);
         }
 
@@ -201,7 +201,7 @@ namespace XUnitTest.Devops.Deployment
             GivenBuild(new Build { ItemId = "b1", RepoId = "r1", CreatedBy = "starter", Events = new() });
             _f.BuildRepo.Setup(b => b.UpdateBuildEvents("run-1", It.IsAny<List<BuildEventResponse>>(), It.IsAny<string>(), It.IsAny<string>(), Tenant))
                 .ThrowsAsync(new Exception("db"));
-            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, new PipelineRunStatus { Status = "Succeeded" });
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", Tenant, "Succeeded");
             _sent.Should().BeEmpty();
         }
 

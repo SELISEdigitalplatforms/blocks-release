@@ -98,10 +98,12 @@ public class SASTStrategy : IStrategy
 
     private string? BaseUri() => _configuration["SastToolsApiBaseUri"]?.TrimEnd('/');
 
+    // SonarQubeToken is a user token. SastBasicAuthToken is a global analysis token, which never holds a
+    // project's Browse permission, so api/project_analyses/search (Browse only) answered it with 403.
     private Dictionary<string, string> Headers() => new()
     {
         { "Accept", "application/json" },
-        { "Authorization", $"Bearer {_cloudBuildSecret.SastBasicAuthToken}" },
+        { "Authorization", $"Bearer {_cloudBuildSecret.SonarQubeToken}" },
     };
 
     private async Task<T?> SafeGetAsync<T>(string url, Dictionary<string, string> headers) where T : class

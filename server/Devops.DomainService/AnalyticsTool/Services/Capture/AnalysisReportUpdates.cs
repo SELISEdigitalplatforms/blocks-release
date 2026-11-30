@@ -26,7 +26,8 @@ internal static class AnalysisReportUpdates
     public const string NotificationConfig = "release-code-analysis-finished";
 
     public const string CancelledMessage = "The build was cancelled.";
-    public const string TimedOutMessage = "The pipeline did not finish within 30 minutes.";
+    /// <summary>Matches LogRetrievalService.MaxPollingDuration; a test keeps the two in step.</summary>
+    public const string TimedOutMessage = "The pipeline did not finish within 95 minutes.";
 
     public static string StepDidNotSucceed(string step) => $"The {step} step did not succeed.";
 

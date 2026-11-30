@@ -22,7 +22,7 @@ namespace XUnitTest.Devops.AnalyticsTool
 
         public SASTStrategyTests()
         {
-            _secret.SetupGet(s => s.SastBasicAuthToken).Returns("sast-token");
+            _secret.SetupGet(s => s.SonarQubeToken).Returns("sast-token");
             _config = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string>
                 {

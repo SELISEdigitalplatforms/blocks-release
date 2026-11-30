@@ -17,6 +17,10 @@ namespace Devops.DomainService.Shared.Utilities
             "StoppedRunFinally",
             "PipelineRunTimeout",
         };
+        /// <summary>
+        /// The tasks that make the deployment, in run order; only they decide its result (see
+        /// LogRetrievalService.ResolveDeploymentOutcome). sonar-scan and sca-scan run beside them with onError: continue.
+        /// </summary>
         public static readonly string[] PriorityTaskList = { "fetch-source", "build-push", "deploy-app" };
 
         public static readonly IReadOnlyDictionary<string, string> EventGroupMapping = new Dictionary<string, string>

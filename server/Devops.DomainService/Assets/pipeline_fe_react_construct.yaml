@@ -8,8 +8,10 @@ spec:
   pipelineRef:
     name: clone-build-push-deploy
   timeouts:
-    pipeline: "0h90m0s"  # Extended timeout for deployment
-    tasks: "0h60m0s"
+    pipeline: "0h90m0s"  # Extended timeout for deployment. LogRetrievalService.MaxPollingDuration is this plus 5 minutes.
+    # One clock for all tasks together, from the start of the run. The background scan chain (sonar-scan with up to
+    # 60 minutes of unit tests, then sca-scan) needs about 75 minutes; when this runs out Tekton cancels the scans.
+    tasks: "0h85m0s"
   podTemplate:
     securityContext:
       fsGroup: 65532

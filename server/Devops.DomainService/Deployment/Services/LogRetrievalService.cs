@@ -25,15 +25,42 @@ public class LogRetrievalService
     private readonly INotificationService _notificationService;
     private readonly IDataGatewayDeploymentRepository _dataGatewayDeploymentRepository;
     private readonly ILogger<LogRetrievalService> _logger;
+    private readonly TimeProvider _time;
+
+    /// <summary>How often the build poller reads the PipelineRun while clone, build and deploy are still open.</summary>
+    internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
+
+    /// <summary>
+    /// How often it reads once clone, build and deploy have decided the deployment and only the background scans
+    /// (sonar-scan, sca-scan) are left. They run for minutes, and every read refetches each task's full log and
+    /// sends the step events again.
+    /// </summary>
+    internal static readonly TimeSpan BackgroundPollInterval = TimeSpan.FromSeconds(30);
+
+    /// <summary>
+    /// The PipelineRun's own limit (timeouts.pipeline, 90 minutes, in Assets/pipeline_fe_react_construct.yaml) plus a
+    /// margin, so the poller never gives up on a run that Tekton still lets go on.
+    /// </summary>
+    internal static readonly TimeSpan MaxPollingDuration = TimeSpan.FromMinutes(95);
+
+    /// <summary>Reads made after the PipelineRun has ended, so each step's last log lines are stored before the poller stops.</summary>
+    private const int ReadsAfterRunEnded = 10;
+
+    /// <summary>The background scan groups. They run beside the deployment with onError: continue and never decide it.</summary>
+    private static readonly HashSet<string> ScanEventGroups = new() { EventGroups.Sast, EventGroups.Sca, EventGroups.Dast };
+
+    /// <summary>How the poller waits between reads. Tests replace it so a 95-minute run takes no real time.</summary>
+    internal Func<TimeSpan, Task> Delay { get; set; }
 
     public LogRetrievalService(
-                                IBuildRepository buildRepository, 
-                                IRepoRepository repoRepository, 
+                                IBuildRepository buildRepository,
+                                IRepoRepository repoRepository,
                                 PipelineRunService pipelineRunService,
                                 IMessageClient messageClient,
                                 INotificationService notificationService,
                                 IDataGatewayDeploymentRepository dataGatewayDeploymentRepository,
-                                ILogger<LogRetrievalService> logger = null
+                                ILogger<LogRetrievalService> logger = null,
+                                TimeProvider? timeProvider = null
                                )
     {
         _buildRepository = buildRepository;
@@ -43,6 +70,8 @@ public class LogRetrievalService
         _notificationService = notificationService;
         _dataGatewayDeploymentRepository = dataGatewayDeploymentRepository;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<LogRetrievalService>.Instance;
+        _time = timeProvider ?? TimeProvider.System;
+        Delay = wait => Task.Delay(wait, _time);
     }
 
     private async Task SendBuiltInAsync(string tenantId, string configurationName, IEnumerable<string?> userIds, IDictionary<string, object?> payload)
@@ -51,25 +80,33 @@ public class LogRetrievalService
         catch (Exception ex) { _logger.LogWarning(ex, "Built-in notification failed. config={ConfigurationName} tenant={TenantId} status={ErrorType}", configurationName, tenantId, ex.GetType().Name); }
     }
 
+    /// <summary>
+    /// Follows a build's PipelineRun in two phases. Until clone, build and deploy have decided the deployment
+    /// (<see cref="ResolveDeploymentOutcome"/>) it reads every <see cref="PollInterval"/>; the moment they have, the
+    /// build and repo get that result and the "build finished" notification goes out. After that it reads every
+    /// <see cref="BackgroundPollInterval"/> only to store the background scans' own results, until the PipelineRun
+    /// ends or <see cref="MaxPollingDuration"/> runs out.
+    /// </summary>
     public async Task CheckPodLogsAsync(Build build)
     {
         var pipelineRunName = build.PipelineRunName;
         var namespaceName = CloudBuildConstants.NAMESPACE_NAME;
         var userId = build.CreatedBy;
         var tenantId = build.ProjectId;
-        int pollingInterval = 5000;
-        int maxPollingDuration = 1800000;
-        var stopwatch = Stopwatch.StartNew();
-        int eventFinishedCount = 0;
+        var startedAt = _time.GetTimestamp();
+        int readsAfterRunEnded = 0;
         int iteration = 0;
+        bool runEnded = false;
+        string? outcome = null; // Succeeded or Failed once clone, build and deploy have decided the deployment.
         PipelineRunStatus? pipeLineStatus = null;
-        await Task.Delay(pollingInterval);
+        Dictionary<string, TaskLogs> lastTaskLogs = new();
+        await Delay(PollInterval);
 
-        while (stopwatch.ElapsedMilliseconds < maxPollingDuration)
+        while (_time.GetElapsedTime(startedAt) < MaxPollingDuration)
         {
             var allTaskLogs = new Dictionary<string, TaskLogs>();
             iteration++;
-            Console.WriteLine($"Iteration {iteration} for pipeline {pipelineRunName} | Elapsed: {stopwatch.Elapsed.TotalMinutes:F2} minutes");
+            Console.WriteLine($"Iteration {iteration} for pipeline {pipelineRunName} | Elapsed: {_time.GetElapsedTime(startedAt).TotalMinutes:F2} minutes");
             try
             {
                 pipeLineStatus = await _pipelineRunService.GetPipelineRunStatusAsync(pipelineRunName, namespaceName);
@@ -80,7 +117,7 @@ public class LogRetrievalService
                     {
                         break;
                     }
-                    await Task.Delay(pollingInterval);
+                    await Delay(PollInterval);
                     continue;
                 }
                 foreach (var taskRun in pipeLineStatus.TaskRuns)
@@ -89,67 +126,78 @@ public class LogRetrievalService
                     allTaskLogs[taskRun.TaskName] = logs;
                 }
 
-                //Console.WriteLine($"Filtered task logs: {JsonConvert.SerializeObject(allTaskLogs, Formatting.Indented)}");
-                if (allTaskLogs == null || !allTaskLogs.Any())
+                var ended = PipeLineTaskConstants.TermialStatus.Contains(pipeLineStatus.Status);
+                if (allTaskLogs.Count > 0)
+                {
+                    lastTaskLogs = allTaskLogs;
+                    await MergeStepsPerTaskAsync(allTaskLogs, pipelineRunName, userId, tenantId);
+                }
+                else if (!ended)
                 {
                     Console.WriteLine("No task logs found. Retrying after delay...");
-                    await Task.Delay(pollingInterval);
+                    await Delay(PollInterval);
                     continue;
                 }
-                await MergeStepsPerTaskAsync(allTaskLogs, pipelineRunName, userId, tenantId);
 
-                if (AreAllTaskLogsInTerminalState(pipeLineStatus, allTaskLogs))
+                if (outcome is null)
                 {
-                    Console.WriteLine($"All tasks reached a terminal state for pipeline {pipelineRunName}. Count {eventFinishedCount}.");
-                    eventFinishedCount++;
-                    if (eventFinishedCount > 10)
+                    var resolved = ResolveDeploymentOutcome(pipeLineStatus, allTaskLogs);
+                    if (resolved != EventStatus.RUNNING)
                     {
-                        await StartReportCaptureAsync(build, pipeLineStatus, allTaskLogs);
-                        Console.WriteLine($"All tasks reached a terminal state for pipeline {pipelineRunName}. Count {eventFinishedCount} Stopping polling.");
-                        break;
+                        outcome = resolved;
+                        await UpdateDeploymentStatus(pipelineRunName, tenantId, outcome);
                     }
                 }
-                await Task.Delay(pollingInterval);
+                Console.WriteLine($"Pipeline run status: {pipeLineStatus.Status}, reason {pipeLineStatus.Reason}, deployment {outcome ?? EventStatus.RUNNING}");
+
+                if (ended)
+                {
+                    // A run that ended before any task started has no logs left to wait for.
+                    readsAfterRunEnded++;
+                    if (allTaskLogs.Count == 0 || readsAfterRunEnded > ReadsAfterRunEnded)
+                    {
+                        Console.WriteLine($"PipelineRun {pipelineRunName} has ended. Stopping polling.");
+                        runEnded = true;
+                        break;
+                    }
+                    await Delay(PollInterval);
+                    continue;
+                }
+                await Delay(outcome is null ? PollInterval : BackgroundPollInterval);
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Error polling logs for {pipelineRunName}: {ex.Message}");
-                await Task.Delay(pollingInterval);
+                await Delay(PollInterval);
                 continue;
             }
         }
-        stopwatch.Stop();
 
-        if (stopwatch.ElapsedMilliseconds >= maxPollingDuration)
+        var timedOut = !runEnded && _time.GetElapsedTime(startedAt) >= MaxPollingDuration;
+        if (outcome is null)
         {
-            try
-            {
-                await UpdateDeploymentStatus(pipelineRunName, tenantId, "Timeout");
-                await EndPendingReportsAsync(build, AnalysisReportStatus.Failed, AnalysisReportUpdates.TimedOutMessage);
-                try
-                {
-                    PostBuildQueue postBuildQueue = new PostBuildQueue
-                    {
-                        ProjectKey = build.ProjectId,
-                        PipelineRunName = build.PipelineRunName,
-                        PipelineType = PipelineTypes.RepoDeployment,
-                        PipelineEventType = PipelineEventTypes.DeletePipeLine
-                    };
-                    await _messageClient.SendToConsumerAsync(new ConsumerMessage<PostBuildQueue> { ConsumerName = CloudBuildConstants.POST_BUILD_LISTENER, Payload = postBuildQueue, SccheduledEnqueueTimeUtc = DateTimeOffset.UtcNow.AddMinutes(60) });
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"Failed to push data to queue for pipeline {pipelineRunName}: {ex.Message}");
-                }
-                Console.WriteLine($"Pipeline {pipelineRunName} monitoring timed out, status updated");
-                return;
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Failed to update timeout status for {pipelineRunName}: {ex.Message}");
-            }
+            // The run ended, the PipelineRun could not be read, or the poller ran out of time, before clone, build
+            // and deploy had all succeeded: the deployment did not happen.
+            outcome = EventStatus.FAILED;
+            await UpdateDeploymentStatus(pipelineRunName, tenantId, outcome);
         }
-        await UpdateDeploymentStatus(pipelineRunName, tenantId, pipeLineStatus);
+        await CloseOutUnfinishedScansAsync(pipelineRunName, tenantId, outcome);
+
+        if (runEnded || (timedOut && pipeLineStatus is not null))
+        {
+            // Each scan's report follows its step: one that failed or never ran ends now, and one still running gets
+            // a capture that waits for it.
+            await StartReportCaptureAsync(build, pipeLineStatus!, lastTaskLogs);
+        }
+        else if (timedOut)
+        {
+            await EndPendingReportsAsync(build, AnalysisReportStatus.Failed, AnalysisReportUpdates.TimedOutMessage);
+        }
+        if (timedOut)
+        {
+            Console.WriteLine($"Pipeline {pipelineRunName} monitoring timed out after {MaxPollingDuration.TotalMinutes} minutes.");
+        }
+
         try
         {
             PostBuildQueue postBuildQueue = new PostBuildQueue
@@ -482,18 +530,52 @@ public class LogRetrievalService
         return (EventNames.UNKNOWN, EventNames.UNKNOWN);
     }
 
-    public async Task UpdateDeploymentStatus(string pipelineRunName, string tenantId, PipelineRunStatus? pipeLineStatus)
+    /// <summary>
+    /// The deployment's result, from the three tasks that make it: fetch-source, build-push and deploy-app, in that
+    /// order. sonar-scan and sca-scan never count. Running means not decided yet, including while the next task's
+    /// TaskRun has not been created.
+    /// </summary>
+    internal static string ResolveDeploymentOutcome(PipelineRunStatus? pipelineStatus, IReadOnlyDictionary<string, TaskLogs> taskLogs)
+    {
+        foreach (var task in PipeLineTaskConstants.PriorityTaskList)
+        {
+            var eventType = taskLogs.TryGetValue(task, out var taskLog) && taskLog?.Status is not null
+                && PipeLineTaskConstants.StatusEventMapping.TryGetValue(taskLog.Status, out var mapped)
+                ? mapped
+                : null;
+
+            if (eventType is EventTypes.EventFailed or EventTypes.EventCancelled)
+            {
+                return EventStatus.FAILED;
+            }
+            if (eventType != EventTypes.EventFinished)
+            {
+                // Not started, still running, or a status we do not know. Once the whole run has ended it never will.
+                return pipelineStatus is not null && PipeLineTaskConstants.TermialStatus.Contains(pipelineStatus.Status)
+                    ? EventStatus.FAILED
+                    : EventStatus.RUNNING;
+            }
+        }
+        return EventStatus.SUCCEEDED;
+    }
+
+    /// <summary>
+    /// Stores the deployment's result on the build and the repo and sends the "build finished" notification.
+    /// <paramref name="outcome"/> is Succeeded or Failed; anything else counts as Failed.
+    /// </summary>
+    public async Task UpdateDeploymentStatus(string pipelineRunName, string tenantId, string outcome)
     {
         Console.WriteLine("Updating DeploymentStatus of Repo");
         try
         {
-            var finalStatus = ResolveFinalBuildStatus(pipeLineStatus?.Status);
+            var finalStatus = outcome == EventStatus.SUCCEEDED ? EventStatus.SUCCEEDED : EventStatus.FAILED;
             var terminalEventType = ResolveTerminalEventType(finalStatus);
 
             Build build = await _buildRepository.GetBuildByPipelineRunName(pipelineRunName, tenantId);
             var events = build?.Events ?? new List<BuildEventResponse>();
 
-            CloseOutNonTerminalEventGroups(events, build?.ItemId, terminalEventType);
+            // A scan still running keeps going after the deployment is decided; it gets its own result later.
+            CloseOutNonTerminalEventGroups(events, build?.ItemId, terminalEventType, group => !ScanEventGroups.Contains(group));
 
             var (lastEventGroup, _) = checkBuildEventName(events);
             await _buildRepository.UpdateBuildEvents(pipelineRunName, events, lastEventGroup, finalStatus, tenantId);
@@ -526,19 +608,45 @@ public class LogRetrievalService
         }
     }
 
-    private static string ResolveFinalBuildStatus(string? tektonStatus) => tektonStatus switch
-    {
-        "Succeeded" => EventStatus.SUCCEEDED,
-        _ => EventStatus.FAILED,
-    };
-
     private static string ResolveTerminalEventType(string finalStatus) =>
         finalStatus == EventStatus.SUCCEEDED ? EventTypes.EventFinished : EventTypes.EventFailed;
+
+    /// <summary>
+    /// When the poller stops, a scan step it never saw end - the run outlived the poller, or its TaskRun stopped being
+    /// readable - closes as Cancelled: the poller stopped following it, which says nothing about the scan's result.
+    /// </summary>
+    internal async Task CloseOutUnfinishedScansAsync(string pipelineRunName, string tenantId, string outcome)
+    {
+        try
+        {
+            Build build = await _buildRepository.GetBuildByPipelineRunName(pipelineRunName, tenantId);
+            var events = build?.Events;
+            if (events is null)
+            {
+                return;
+            }
+
+            var before = events.Count;
+            CloseOutNonTerminalEventGroups(events, build!.ItemId, EventTypes.EventCancelled, ScanEventGroups.Contains);
+            if (events.Count == before)
+            {
+                return;
+            }
+
+            var (lastEventGroup, _) = checkBuildEventName(events);
+            await _buildRepository.UpdateBuildEvents(pipelineRunName, events, lastEventGroup, outcome, tenantId);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error closing out the scan steps of {pipelineRunName}: {ex.Message}");
+        }
+    }
 
     private static void CloseOutNonTerminalEventGroups(
         List<BuildEventResponse> events,
         string? buildItemId,
-        string terminalEventType)
+        string terminalEventType,
+        Func<string, bool> includeGroup)
     {
         var terminalTypes = new HashSet<string>
         {
@@ -549,7 +657,7 @@ public class LogRetrievalService
 
         var groupsNeedingClose = events
             .GroupBy(e => e.EventGroup)
-            .Where(g => !g.Any(e => terminalTypes.Contains(e.EventType)))
+            .Where(g => includeGroup(g.Key) && !g.Any(e => terminalTypes.Contains(e.EventType)))
             .Select(g => new { EventGroup = g.Key, LastMessage = g.Last().Message })
             .ToList();
 
@@ -568,39 +676,6 @@ public class LogRetrievalService
         }
     }
 
-    public async Task UpdateDeploymentStatus(string pipelineRunName, string tenantId, string timedOutStatus)
-    {
-        Console.WriteLine("Updating DeploymentStatus of Repo");
-        try
-        {
-            Build build = await _buildRepository.GetBuildByPipelineRunName(pipelineRunName, tenantId);
-            var events = build?.Events ?? new List<BuildEventResponse>();
-
-            CloseOutNonTerminalEventGroups(events, build?.ItemId, EventTypes.EventFailed);
-
-            var (lastEventGroup, _) = checkBuildEventName(events);
-            await _buildRepository.UpdateBuildEvents(pipelineRunName, events, lastEventGroup, EventStatus.FAILED, tenantId);
-
-            if (build != null)
-            {
-                Repo repo = await _repoRepository.GetRepo(build.RepoId, tenantId);
-                if (repo != null)
-                {
-                    var repoUpdate = new RepoUpdateRequest()
-                    {
-                        RepoId = repo.ItemId,
-                        LastDeploymentStatus = EventStatus.FAILED,
-                    };
-                    await _repoRepository.UpdateRepo(repoUpdate, tenantId);
-                }
-            }
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"Error updating deploymentStatus: {ex.Message}");
-        }
-    }
-
     public bool HasStartedAndRunningPipelineRunEvents(List<BuildEventResponse> events, string pipelineRunEventGroup, string pipelineRunEventType)
     {
         var filtered = events
@@ -609,49 +684,6 @@ public class LogRetrievalService
 
         return filtered.Any(e => e.EventType == pipelineRunEventType);
     }
-
-    private bool AreAllTaskLogsInTerminalState(PipelineRunStatus pipelineRunStatus, Dictionary<string, TaskLogs> allTaskLogs)
-    {
-        Console.WriteLine($"Pipeline run status: {pipelineRunStatus.Status}, reason {pipelineRunStatus.Reason}");
-        if (PipeLineTaskConstants.TermialStatus.Contains(pipelineRunStatus.Status))
-            return true;
-
-        if (allTaskLogs == null || allTaskLogs.Count == 0)
-            return false;
-
-        var terminalEvents = new HashSet<string>
-        {
-            EventTypes.EventFinished,
-            EventTypes.EventFailed,
-            EventTypes.EventCancelled
-        };
-
-        var priorityTasks = PipeLineTaskConstants.PriorityTaskList;
-
-        var priorityTaskLogs = allTaskLogs
-            .Where(kvp => priorityTasks.Contains(kvp.Key))
-            .Select(kvp => kvp.Value)
-            .ToList();
-
-        if (priorityTaskLogs.Count == 0)
-            return false;
-
-        foreach (var taskLog in priorityTaskLogs)
-        {
-            if (!PipeLineTaskConstants.StatusEventMapping.TryGetValue(taskLog.Status, out var pipelineRunEventType))
-            {
-                return false;
-            }
-
-            if (!terminalEvents.Contains(pipelineRunEventType))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
 
     public async Task CheckDataGatewayLog(string pipelineRunName, string tenantId)
     {

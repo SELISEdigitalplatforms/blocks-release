@@ -8,6 +8,7 @@ using Blocks.Genesis.Entities.Release;
 using Devops.DomainService.AnalyticsTool.Models;
 using Devops.DomainService.AnalyticsTool.Services.Capture;
 using Devops.DomainService.AnalyticsTool.Services.Sca;
+using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.Deployment.Interfaces;
 using Devops.DomainService.Shared.Utilities;
 using FluentAssertions;
@@ -159,7 +160,8 @@ namespace XUnitTest.Devops.AnalyticsTool.Capture
             AnalysisReportUpdates.AttemptsExhausted("SonarQube").Should().Be("SonarQube results were not available after 4 attempts.");
             AnalysisReportUpdates.AttemptsExhausted("Dependency-Track").Should().Be("Dependency-Track results were not available after 4 attempts.");
             AnalysisReportUpdates.CancelledMessage.Should().Be("The build was cancelled.");
-            AnalysisReportUpdates.TimedOutMessage.Should().Be("The pipeline did not finish within 30 minutes.");
+            AnalysisReportUpdates.TimedOutMessage.Should().Be("The pipeline did not finish within 95 minutes.");
+            AnalysisReportUpdates.TimedOutMessage.Should().Contain($" {LogRetrievalService.MaxPollingDuration.TotalMinutes} minutes");
             AnalysisReportUpdates.NotificationConfig.Should().Be("release-code-analysis-finished");
         }
 

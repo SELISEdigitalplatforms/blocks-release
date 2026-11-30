@@ -285,7 +285,7 @@ namespace Devops.DomainService.Deployment.Services
             }
         }
 
-        public async Task<PipelineRunStatus?> GetPipelineRunStatusAsync(string pipelineRunName, string namespaceName)
+        public virtual async Task<PipelineRunStatus?> GetPipelineRunStatusAsync(string pipelineRunName, string namespaceName)
         {
             Console.WriteLine($"Retrieving PipelineRun status for: {pipelineRunName} in namespace: {namespaceName}");
             try
@@ -388,7 +388,7 @@ namespace Devops.DomainService.Deployment.Services
         }
 
 
-        public async Task<TaskLogs> GetTaskRunLogsAsync(string taskRunName, string namespaceName)
+        public virtual async Task<TaskLogs> GetTaskRunLogsAsync(string taskRunName, string namespaceName)
         {
             Console.WriteLine($"[INFO] Retrieving TaskRun logs for: {taskRunName} in namespace: {namespaceName}");
             try

@@ -17,8 +17,8 @@ namespace XUnitTest.Devops.Deployment
 {
     /// <summary>
     /// #255 when the log poller stops: each scan step decides its report from the §6.4 table (H2, H3, C1), a build
-    /// without reports keeps today's single RetrieveDependencyTrackId message (Q2 A), and the 30-minute timeout ends
-    /// the still-Pending reports (C6). CheckPodLogsAsync itself is not run: it polls every 5 s for up to 30 min.
+    /// without reports keeps today's single RetrieveDependencyTrackId message (Q2 A), and the poller's timeout ends
+    /// the still-Pending reports (C6). CheckPodLogsAsync itself is run in LogRetrievalPollerTests.
     /// </summary>
     public class LogRetrievalReportCaptureTests
     {

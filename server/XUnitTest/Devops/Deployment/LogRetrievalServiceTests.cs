@@ -16,10 +16,8 @@ namespace XUnitTest.Devops.Deployment
 {
     /// <summary>
     /// Covers the log merging, notification fan-out and deployment status paths of
-    /// LogRetrievalService. The two polling loops (CheckPodLogsAsync and
-    /// CheckDataGatewayLog) are not exercised here: they poll on a fixed five second
-    /// delay for up to thirty minutes, so no branch of them can be reached inside a
-    /// reasonable test duration.
+    /// LogRetrievalService. The build poller (CheckPodLogsAsync) and the deployment result
+    /// rules are covered in LogRetrievalPollerTests; CheckDataGatewayLog is not exercised.
     /// </summary>
     public class LogRetrievalServiceTests
     {
@@ -399,7 +397,7 @@ namespace XUnitTest.Devops.Deployment
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Exactly(3));
         }
 
-        // ---- UpdateDeploymentStatus (PipelineRunStatus overload) ----
+        // ---- UpdateDeploymentStatus ----
 
         [Fact]
         public async Task UpdateDeploymentStatus_Succeeded_ClosesGroupsAndUpdatesRepo()
@@ -426,7 +424,7 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Succeeded" });
+                "run-1", "tenant-1", EventStatus.SUCCEEDED);
 
             storedStatus.Should().Be(EventStatus.SUCCEEDED);
             stored.Should().Contain(e => e.EventGroup == EventGroups.Deploy && e.EventType == EventTypes.EventFinished);
@@ -461,14 +459,14 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Failed" });
+                "run-1", "tenant-1", EventStatus.FAILED);
 
             storedStatus.Should().Be(EventStatus.FAILED);
             stored.Should().Contain(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.EventFailed);
         }
 
         [Fact]
-        public async Task UpdateDeploymentStatus_NullPipelineStatus_MarksFailed()
+        public async Task UpdateDeploymentStatus_UndecidedOutcome_MarksFailed()
         {
             var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
             _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync(build);
@@ -480,7 +478,7 @@ namespace XUnitTest.Devops.Deployment
                 .Callback<string, List<BuildEventResponse>, string, string, string>((_, _, _, status, _) => storedStatus = status)
                 .Returns(Task.CompletedTask);
 
-            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", (PipelineRunStatus)null);
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", EventStatus.RUNNING);
 
             storedStatus.Should().Be(EventStatus.FAILED);
             // Repo lookup returned null, so no repo update is attempted.
@@ -496,7 +494,7 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Succeeded" });
+                "run-1", "tenant-1", EventStatus.SUCCEEDED);
 
             _f.BuildRepo.Verify(b => b.UpdateBuildEvents(
                 "run-1", It.Is<List<BuildEventResponse>>(e => e.Count == 0),
@@ -526,7 +524,7 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Succeeded" });
+                "run-1", "tenant-1", EventStatus.SUCCEEDED);
 
             stored.Should().ContainSingle();
         }
@@ -539,15 +537,13 @@ namespace XUnitTest.Devops.Deployment
                 .ThrowsAsync(new InvalidOperationException("mongo down"));
 
             var act = async () => await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Succeeded" });
+                "run-1", "tenant-1", EventStatus.SUCCEEDED);
 
             await act.Should().NotThrowAsync();
         }
 
-        // ---- UpdateDeploymentStatus (timeout overload) ----
-
         [Fact]
-        public async Task UpdateDeploymentStatusTimeout_ClosesGroupsAsFailedAndUpdatesRepo()
+        public async Task UpdateDeploymentStatus_UnknownOutcome_CountsAsFailed()
         {
             var build = new Build
             {
@@ -579,28 +575,33 @@ namespace XUnitTest.Devops.Deployment
         }
 
         [Fact]
-        public async Task UpdateDeploymentStatusTimeout_BuildNotFound_SkipsRepoUpdate()
+        public async Task UpdateDeploymentStatus_LeavesARunningScanOpen_WhateverTheOutcome()
         {
-            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync((Build)null);
+            var build = new Build
+            {
+                ItemId = "build-1",
+                RepoId = "repo-1",
+                Events = new List<BuildEventResponse>
+                {
+                    new() { EventGroup = EventGroups.Deploy, EventType = EventTypes.EventFinished, Message = "deployed" },
+                    new() { EventGroup = EventGroups.Sast, EventType = EventTypes.Log, Message = "tests running" },
+                    new() { EventGroup = EventGroups.Sca, EventType = EventTypes.EventStarted, Message = "waiting" },
+                }
+            };
+            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync(build);
+            _f.RepoRepo.Setup(r => r.GetRepo("repo-1", "tenant-1")).ReturnsAsync((Repo)null);
+
+            List<BuildEventResponse> stored = null;
             _f.BuildRepo
-                .Setup(b => b.UpdateBuildEvents(It.IsAny<string>(), It.IsAny<List<BuildEventResponse>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .Setup(b => b.UpdateBuildEvents("run-1", It.IsAny<List<BuildEventResponse>>(), It.IsAny<string>(), It.IsAny<string>(), "tenant-1"))
+                .Callback<string, List<BuildEventResponse>, string, string, string>((_, events, _, _, _) => stored = events)
                 .Returns(Task.CompletedTask);
 
-            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", "Timeout");
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", EventStatus.SUCCEEDED);
 
-            _f.RepoRepo.Verify(r => r.GetRepo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task UpdateDeploymentStatusTimeout_RepositoryThrows_IsSwallowed()
-        {
-            _f.BuildRepo
-                .Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1"))
-                .ThrowsAsync(new InvalidOperationException("mongo down"));
-
-            var act = async () => await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", "Timeout");
-
-            await act.Should().NotThrowAsync();
+            stored.Should().HaveCount(3);
+            stored.Where(e => e.EventGroup is EventGroups.Sast or EventGroups.Sca)
+                .Should().NotContain(e => e.EventType == EventTypes.EventFailed || e.EventType == EventTypes.EventFinished);
         }
 
         // ---- checkBuildEventName priority resolution, reached through UpdateDeploymentStatus ----
@@ -628,7 +629,7 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Failed" });
+                "run-1", "tenant-1", EventStatus.FAILED);
 
             storedGroup.Should().Be(expectedGroup);
         }
@@ -656,7 +657,7 @@ namespace XUnitTest.Devops.Deployment
                 .Returns(Task.CompletedTask);
 
             await _f.LogRetrievalService().UpdateDeploymentStatus(
-                "run-1", "tenant-1", new PipelineRunStatus { Status = "Succeeded" });
+                "run-1", "tenant-1", EventStatus.SUCCEEDED);
 
             storedGroup.Should().Be(EventNames.DEPLOY);
         }

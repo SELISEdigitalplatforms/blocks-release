@@ -16,6 +16,9 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true,
     "paths": {
+      "react": ["./node_modules/@types/react"],
+      "@tanstack/react-query": ["./node_modules/@tanstack/react-query"],
+      "lucide-react": ["./node_modules/lucide-react"],
       "@/*": ["./app/*"],
       "@blocks-idp/*": ["./app/cross-modules/idp/*"],
       "@blocks-lmt/*": ["./app/cross-modules/lmt/*"],

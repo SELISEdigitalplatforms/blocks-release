@@ -107,3 +107,100 @@ export const AppSwitcher = passthrough("AppSwitcher");
 export const ThemeSwitcher = passthrough("ThemeSwitcher");
 export const UserDropdownMenu = passthrough("UserDropdownMenu");
 export const EnvironmentCard = passthrough("EnvironmentCard");
+
+export const PageHeader = ({
+  title,
+  description,
+  actions,
+  className,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  actions?: React.ReactNode;
+  className?: string;
+}) => (
+  <header className={className}>
+    <h1>{title}</h1>
+    {description && <p>{description}</p>}
+    {actions}
+  </header>
+);
+
+export const DeploymentHistory = ({
+  items,
+  title,
+  count,
+  description,
+  footer,
+  footerActions,
+}: {
+  items: {
+    id: string;
+    title: React.ReactNode;
+    status: React.ReactNode;
+    detail?: React.ReactNode;
+    duration: React.ReactNode;
+    startedLabel: React.ReactNode;
+    openLabel: string;
+    onOpen: () => void;
+    actions?: { id: string; label: string; onSelect: () => void }[];
+  }[];
+  title?: string;
+  count?: number;
+  description?: React.ReactNode;
+  footer?: React.ReactNode;
+  footerActions?: React.ReactNode;
+}) => (
+  <div>
+    {title && (
+      <h3>
+        {title} {count}
+      </h3>
+    )}
+    {description && <p>{description}</p>}
+    {items.map((item) => (
+      <div
+        key={item.id}
+        role="button"
+        tabIndex={0}
+        onClick={item.onOpen}
+        onKeyDown={(event) => {
+          if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " "))
+            return;
+          event.preventDefault();
+          item.onOpen();
+        }}
+      >
+        <span>{item.title}</span>
+        {item.status}
+        <span>{item.detail}</span>
+        {item.actions?.map((action) => (
+          <button
+            key={action.id}
+            onClick={(event) => {
+              event.stopPropagation();
+              action.onSelect();
+            }}
+          >
+            {action.label}
+          </button>
+        ))}
+        <span>{item.startedLabel}</span>
+        <span>{item.duration}</span>
+        <button
+          aria-label={item.openLabel}
+          onClick={(event) => {
+            event.stopPropagation();
+            item.onOpen();
+          }}
+        >
+          Open
+        </button>
+      </div>
+    ))}
+    <footer>
+      {footer}
+      {footerActions}
+    </footer>
+  </div>
+);

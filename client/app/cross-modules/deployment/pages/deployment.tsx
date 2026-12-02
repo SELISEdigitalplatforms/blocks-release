@@ -4,7 +4,7 @@ import { useT } from "@seliseblocks/genesis-os";
 import { useNavigate, useSearchParams } from "react-router";
 import DeploymentOverview from "@blocks-deployment/components/deployment-home/deployment-overview";
 import { useGetAllProjects } from "@/cross-modules/deployment/hooks/use-github-info";
-import LoadingSpinner from "@/components/loader-spinner/loader-spinner";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import { toast } from "@/hooks/use-toast";
 import { useProjectStore } from "@/store/project.store";
 import { useScopedPath } from "@/hooks/use-scoped-path";
@@ -49,7 +49,7 @@ const Deployment = () => {
   }
 
   if (loadingProjects) {
-    return <LoadingSpinner variant="overlay" label={t("common:LOADING")} />;
+    return <ContentSkeleton label={t("common:LOADING")} />;
   }
 
   return <DeploymentOverview projects={apiProjects?.data} refetch={refetch} />;

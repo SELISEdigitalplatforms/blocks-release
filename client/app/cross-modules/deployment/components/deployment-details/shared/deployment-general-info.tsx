@@ -46,7 +46,10 @@ const DeploymentGeneralInfo = ({
 
   if (isLoading) {
     return (
-      <div className="flex h-auto flex-col items-start justify-center gap-6 self-stretch rounded-lg border border-border bg-background p-6 shadow-xs">
+      <div
+        data-card=""
+        className="flex h-auto flex-col items-start justify-center gap-6 self-stretch rounded-lg border border-border bg-background p-6 shadow-xs"
+      >
         <Skeleton className="h-6 w-48" />
 
         <div className="grid w-full grid-cols-2 gap-6">
@@ -95,10 +98,11 @@ const DeploymentGeneralInfo = ({
   }
 
   return (
-    <div className="flex h-auto flex-col items-start justify-center gap-4 self-stretch rounded-lg border bg-background p-4 shadow-xs sm:gap-6 sm:p-6">
-      <h1 className="text-lg font-semibold text-high-emphasis">
-        {t("GENERAL_INFO.TITLE")}
-      </h1>
+    <div
+      data-card=""
+      className="flex h-auto flex-col items-start justify-center gap-4 self-stretch rounded-lg border bg-background p-4 shadow-xs sm:gap-6 sm:p-6"
+    >
+      <h1 className="text-lg font-semibold text-high-emphasis">{t("GENERAL_INFO.TITLE")}</h1>
 
       <div className="grid w-full grid-cols-1 gap-4 md:grid-cols-2 md:gap-6">
         <div className="space-y-4">
@@ -107,15 +111,14 @@ const DeploymentGeneralInfo = ({
               {t("GENERAL_INFO.REPO_URL")}
             </p>
             {selectedRepoURL ? (
-              <CopyToClipboardButton
-                textToCopy={selectedRepoURL}
-                isHoverable={false}>
+              <CopyToClipboardButton textToCopy={selectedRepoURL} isHoverable={false}>
                 <a
                   href={selectedRepoURL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block truncate text-sm text-blue-600 hover:underline"
-                  onClick={(e) => e.stopPropagation()}>
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {selectedRepoURL}
                 </a>
               </CopyToClipboardButton>
@@ -131,15 +134,14 @@ const DeploymentGeneralInfo = ({
             {isCustomDomainOnly(cardData) ? (
               <CustomDomainOnlyTarget url={defaultDeploymentURL} />
             ) : (
-              <CopyToClipboardButton
-                textToCopy={defaultDeploymentURL}
-                isHoverable={false}>
+              <CopyToClipboardButton textToCopy={defaultDeploymentURL} isHoverable={false}>
                 <a
                   href={defaultDeploymentURL || "#"}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block truncate text-sm text-blue-600 hover:underline"
-                  onClick={(e) => e.stopPropagation()}>
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {!defaultDeploymentURL || defaultDeploymentURL === "N/A"
                     ? notAvailable
                     : defaultDeploymentURL}
@@ -153,15 +155,14 @@ const DeploymentGeneralInfo = ({
               {t("GENERAL_INFO.CUSTOM_DEPLOYMENT_URL")}
             </p>
             {customDeploymentURL && customDeploymentURL !== "N/A" ? (
-              <CopyToClipboardButton
-                textToCopy={customDeploymentURL}
-                isHoverable={false}>
+              <CopyToClipboardButton textToCopy={customDeploymentURL} isHoverable={false}>
                 <a
                   href={customDeploymentURL}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block truncate text-sm text-blue-600 hover:underline"
-                  onClick={(e) => e.stopPropagation()}>
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {customDeploymentURL}
                 </a>
               </CopyToClipboardButton>
@@ -180,19 +181,14 @@ const DeploymentGeneralInfo = ({
             <p className="mb-2 text-sm font-medium text-medium-emphasis">
               {t("GENERAL_INFO.DEPLOYMENT_STATUS")}
             </p>
-            <NotificationListener
-              latestBuild={latestBuild}
-              deploymentStatus={deploymentStatus}
-            />
+            <NotificationListener latestBuild={latestBuild} deploymentStatus={deploymentStatus} />
           </div>
 
           <div>
             <p className="mb-2 text-sm font-medium text-medium-emphasis">
               {t("GENERAL_INFO.LATEST_DEPLOYMENT_DATE")}
             </p>
-            <span className="text-sm font-medium">
-              {formatFullDate(new Date(deploymentDate))}
-            </span>
+            <span className="text-sm font-medium">{formatFullDate(new Date(deploymentDate))}</span>
           </div>
         </div>
       </div>

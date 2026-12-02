@@ -59,8 +59,7 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
   const [isLoading, setIsLoading] = useState(false);
   const [skipInitialVerification, setSkipInitialVerification] = useState(false);
   const { refetch } = useRepoAndGitBranchMatch(repo.itemId, false);
-  const { data: _isAuthenticated, refetch: refetchAuthorization } =
-    useValidateAuthorization();
+  const { data: _isAuthenticated, refetch: refetchAuthorization } = useValidateAuthorization();
   const [repositoryModalOpen, setRepositoryModalOpen] = useState(false);
 
   const handleRepoClick = async (e: React.MouseEvent | React.KeyboardEvent) => {
@@ -87,7 +86,6 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
       setRepositoryModalOpen(false);
     }
   };
-
 
   const handleAccessGranted = () => {
     setRepositoryModalOpen(false);
@@ -130,6 +128,7 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
     <>
       <div className="mb-4 space-y-2">
         <div
+          data-card=""
           role="button"
           tabIndex={0}
           className={`group flex h-auto cursor-pointer flex-col items-start justify-start gap-4 self-stretch rounded-sm border bg-background px-4 pb-2 pt-4 transition-colors sm:gap-6 sm:px-6 sm:pt-6 ${
@@ -141,7 +140,8 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
             if (event.target !== event.currentTarget) return;
             event.preventDefault();
             handleRepoClick(event);
-          }}>
+          }}
+        >
           {/* Header */}
           <div className="flex w-full items-center justify-start">
             <h3 className="flex flex-wrap items-center gap-2 text-lg font-semibold">
@@ -177,7 +177,8 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="block truncate text-sm text-blue-600 hover:underline"
-                  onClick={(e) => e.stopPropagation()}>
+                  onClick={(e) => e.stopPropagation()}
+                >
                   {repo.repoUrl || t(REPO_CARDS_NOT_AVAILABLE)}
                 </a>
               </div>
@@ -187,15 +188,14 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
                 {isCustomDomainOnly(repo) ? (
                   <CustomDomainOnlyTarget url={repo.defaultDeploymentUrl} />
                 ) : (
-                  <CopyToClipboardButton
-                    textToCopy={repo.defaultDeploymentUrl}
-                    isHoverable={false}>
+                  <CopyToClipboardButton textToCopy={repo.defaultDeploymentUrl} isHoverable={false}>
                     <a
                       href={repo.defaultDeploymentUrl || "#"}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="block truncate text-sm text-blue-600 hover:underline"
-                      onClick={(e) => e.stopPropagation()}>
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {repo.defaultDeploymentUrl ?? t(REPO_CARDS_NOT_AVAILABLE)}
                     </a>
                   </CopyToClipboardButton>
@@ -203,20 +203,16 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
               </div>
 
               <div className="space-y-2">
-                <p className="text-sm text-low-emphasis">
-                  {t("REPO_CARDS.CUSTOM_DEPLOYMENT_URL")}
-                </p>
-                {repo.customDeploymentUrl &&
-                repo.customDeploymentUrl !== "N/A" ? (
-                  <CopyToClipboardButton
-                    textToCopy={repo.customDeploymentUrl}
-                    isHoverable={false}>
+                <p className="text-sm text-low-emphasis">{t("REPO_CARDS.CUSTOM_DEPLOYMENT_URL")}</p>
+                {repo.customDeploymentUrl && repo.customDeploymentUrl !== "N/A" ? (
+                  <CopyToClipboardButton textToCopy={repo.customDeploymentUrl} isHoverable={false}>
                     <a
                       href={repo.customDeploymentUrl}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="block truncate text-sm text-blue-600 hover:underline"
-                      onClick={(e) => e.stopPropagation()}>
+                      onClick={(e) => e.stopPropagation()}
+                    >
                       {repo.customDeploymentUrl}
                     </a>
                   </CopyToClipboardButton>
@@ -233,16 +229,12 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
                   <p className="text-sm text-low-emphasis">{t("REPO_CARDS.DEPLOYMENT_STATUS")}</p>
                   {repo.lastDeploymentStatus ? (
                     <Badge
-                      className={getDeploymentLogEventBadgeClassName(
-                        repo.lastDeploymentStatus,
-                      )}>
+                      className={getDeploymentLogEventBadgeClassName(repo.lastDeploymentStatus)}
+                    >
                       {repo.lastDeploymentStatus}
                     </Badge>
                   ) : (
-                    <Badge
-                      className={getDeploymentLogEventBadgeClassName(
-                        "NoBuild",
-                      )}>
+                    <Badge className={getDeploymentLogEventBadgeClassName("NoBuild")}>
                       {t("REPO_CARDS.NO_BUILD")}
                     </Badge>
                   )}
@@ -272,8 +264,7 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
                       const result =
                         DEPLOYMENT_OPTIONS_DETAILS.find(
                           (option) =>
-                            option.value.toLowerCase() ==
-                            repo.deploymentType?.toLowerCase(),
+                            option.value.toLowerCase() == repo.deploymentType?.toLowerCase(),
                         )?.label || t(REPO_CARDS_NOT_AVAILABLE);
 
                       return result;

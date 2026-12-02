@@ -1,8 +1,6 @@
+import { PageHeader } from "@/components/page-header/page-header";
 
-import {
-  IBuildData,
-  IDeploySettings,
-} from "@blocks-deployment/models/deployed-logs";
+import { IBuildData, IDeploySettings } from "@blocks-deployment/models/deployed-logs";
 import { useT } from "@seliseblocks/genesis-os";
 import { IRepoResponse, RepoCards } from "./repo-cards/repo-cards";
 import { NoRepositoryAvailable } from "../deployment-details/shared/no-repository";
@@ -34,11 +32,14 @@ interface DeploymentOverviewProps {
 const DeploymentOverview = ({ projects, refetch }: DeploymentOverviewProps) => {
   const { t } = useT("release.deployment.home");
 
+  const { t: shared } = useT("release.shared");
+
   return (
-    <div className="mx-auto min-h-screen w-full">
-      <div className="mb-4 flex items-center justify-between gap-3 sm:mb-6">
-        <h1 className="text-xl font-semibold">{t("DEPLOYMENT_OVERVIEW.TITLE")}</h1>
-      </div>
+    <div className="mx-auto min-h-full w-full">
+      <PageHeader
+        title={t("DEPLOYMENT_OVERVIEW.TITLE")}
+        description={shared("NAVIGATION_MENUS.DEPLOYMENT_DESCRIPTION")}
+      />
 
       {GetProjectOverview(projects, refetch)}
     </div>

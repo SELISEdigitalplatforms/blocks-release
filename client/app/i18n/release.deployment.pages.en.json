@@ -40,5 +40,10 @@
   "REPO_DETAILS.TAB_DETAILS": "Details",
   "REPO_DETAILS.TAB_ENVIRONMENT_VARIABLES": "Environment Variables",
   "REPO_DETAILS.TAB_HISTORY": "History",
-  "REPO_DETAILS.WEBHOOK_WARNING_TITLE": "Git based deployment"
+  "REPO_DETAILS.WEBHOOK_WARNING_TITLE": "Git based deployment",
+  "LIVE_LOGS.DESCRIPTION": "Follow the live deployment output and release status.",
+  "DEPLOYMENT_DETAILS.DESCRIPTION": "Review build output, security scans, and deployment activity.",
+  "DEPLOYMENT_DETAILS.TABS_LABEL": "Deployment details",
+  "REPO_DETAILS.DESCRIPTION": "Manage deployment settings, environment variables, and build history.",
+  "REPO_DETAILS.HISTORY_DESCRIPTION": "Build results, security scans, and deployment timing."
 }

@@ -8,9 +8,9 @@ export const NoRepositoryAvailable = () => {
   const { t } = useT("release.deployment.details");
   return (
     <Card>
-      <div className="flex h-auto flex-col items-center justify-center self-stretch rounded-sm bg-background px-1 py-5">
-        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-          <GitBranch className="h-8 w-8 text-low-emphasis" />
+      <div className="flex h-auto flex-col items-center justify-center self-stretch rounded-sm bg-transparent px-1 py-5">
+        <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
+          <GitBranch className="h-8 w-8 text-primary" />
         </div>
         <div className="flex flex-col items-center gap-2">
           <h3 className="py-4 text-xl font-semibold text-high-emphasis">
@@ -30,7 +30,8 @@ export const NoRepositoryAvailable = () => {
             )
           }
           size={"sm"}
-          className="mt-6">
+          className="mt-6"
+        >
           <Plus size={16} /> {t("NO_REPOSITORY.ADD_REPOSITORY")}
         </Button>
       </div>

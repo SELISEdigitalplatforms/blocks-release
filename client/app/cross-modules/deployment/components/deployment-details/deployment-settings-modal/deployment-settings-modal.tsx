@@ -247,7 +247,6 @@ const DeploymentSettingsModal = ({
     } else {
       const payload = {
         repoId: repoId,
-        customDomain: deploymentData.customDomain,
         lastDeploymentStatus: deploymentData.lastDeploymentStatus,
         hostingProviderId: deploymentData.providerId,
         regionId: deploymentData.regionId,

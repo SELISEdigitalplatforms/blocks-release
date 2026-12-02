@@ -297,7 +297,6 @@ namespace XUnitTest.Integration
             {
                 RepoId = repo.ItemId,
                 DeploymentType = "Auto",
-                CustomDomain = "custom.example.com",
                 LastDeploymentStatus = "Success",
                 LastDeploymentDate = DateTime.UtcNow
             });
@@ -305,7 +304,7 @@ namespace XUnitTest.Integration
             ok.Should().BeTrue();
             var fetched = await sut.GetRepo(repo.ItemId);
             fetched.DeploymentType.Should().Be("Auto");
-            fetched.CustomDeploymentUrl.Should().Be("custom.example.com");
+            fetched.CustomDeploymentUrl.Should().Be(repo.CustomDeploymentUrl);
             fetched.LastDeploymentStatus.Should().Be("Success");
         }
 

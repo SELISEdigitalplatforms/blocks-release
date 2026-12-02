@@ -83,9 +83,9 @@ namespace XUnitTest.Devops.Deployment
         private Task<DeployModeStep> Deploy(Repo repo, string requested) =>
             CreateService().ApplyBeforeDeployAsync(repo, requested, Tenant, User);
 
-        private Task<RepoSettingsUpdateResponse> Settings(Repo repo, string mode, string customDomain = "x.example.com") =>
+        private Task<RepoSettingsUpdateResponse> Settings(Repo repo, string mode) =>
             CreateService().SaveSettingsAsync(repo,
-                new RepoUpdateRequest { RepoId = repo.ItemId, DeploymentType = mode, CustomDomain = customDomain }, Tenant, User);
+                new RepoUpdateRequest { RepoId = repo.ItemId, DeploymentType = mode, IsCustomDomainOnly = true }, Tenant, User);
 
         // ---- Settings ----
 
@@ -103,7 +103,7 @@ namespace XUnitTest.Devops.Deployment
             response.Message.Should().Be("Repository updated successfully.");
             response.Warning.Should().BeNull();
             repo.GithubWebhook.Active.Should().BeTrue();
-            _settingsSaves.Should().ContainSingle().Which.Should().BeEquivalentTo(new { DeploymentType = "Auto", CustomDomain = "x.example.com" });
+            _settingsSaves.Should().ContainSingle().Which.Should().BeEquivalentTo(new { DeploymentType = "Auto", IsCustomDomainOnly = true });
             _github.Calls.Should().HaveCount(1);
         }
 

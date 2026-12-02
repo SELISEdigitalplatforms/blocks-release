@@ -83,5 +83,6 @@
   "UNMATCHED_BRANCH_MODAL.TOAST_DESCRIPTION": "Unable to check branch compatibility. Please try again later.",
   "UNMATCHED_BRANCH_MODAL.TOAST_TITLE": "Branch Match Failed",
   "UNMATCHED_BRANCH_MODAL.VERIFYING": "We're verifying your repository setup. This may take a few seconds.",
-  "UNMATCHED_BRANCH_MODAL.WAIT_TITLE": "Please wait…"
+  "UNMATCHED_BRANCH_MODAL.WAIT_TITLE": "Please wait…",
+  "DEPLOYMENT_OBSERVABILITY.VIEW_BUILD": "View build {{id}}"
 }

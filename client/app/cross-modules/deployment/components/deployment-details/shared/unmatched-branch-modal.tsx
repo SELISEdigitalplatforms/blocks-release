@@ -189,10 +189,7 @@ export default function BranchVerificationModal({
             </div>
           ),
           footer: (
-            <Button
-              onClick={handleClose}
-              variant="outline"
-              className="px-4 py-2 text-sm">
+            <Button onClick={handleClose} variant="outline" className="px-4 py-2 text-sm">
               {t("common:CANCEL")}
             </Button>
           ),
@@ -214,7 +211,8 @@ export default function BranchVerificationModal({
                 onClick={handleRetry}
                 variant="outline"
                 className="px-4 py-2 text-sm"
-                disabled={isRetrying || isProcessing}>
+                disabled={isRetrying || isProcessing}
+              >
                 {isRetrying ? (
                   <>
                     <div className="mr-2 h-3 w-3 animate-spin rounded-full border-b-2 border-current"></div>
@@ -228,7 +226,8 @@ export default function BranchVerificationModal({
                 onClick={handleClose}
                 variant="outline"
                 className="px-4 py-2 text-sm"
-                disabled={isRetrying || isProcessing}>
+                disabled={isRetrying || isProcessing}
+              >
                 {t("common:CLOSE")}
               </Button>
             </div>
@@ -248,7 +247,7 @@ export default function BranchVerificationModal({
       <button
         type="button"
         aria-label={t("UNMATCHED_BRANCH_MODAL.CLOSE_DIALOG")}
-        className="fixed inset-0 cursor-default bg-black/50"
+        className="frost-overlay fixed inset-0 cursor-default"
         onClick={handleBackdropClick}
         onKeyDown={(event) => {
           if (event.key !== "Enter" && event.key !== " ") return;
@@ -258,7 +257,7 @@ export default function BranchVerificationModal({
         }}
       />
 
-      <div className="relative mx-4 w-full max-w-md rounded-lg bg-background shadow-xl dark:border dark:border-border">
+      <div className="modal-glass relative mx-4 w-full max-w-md rounded-lg border">
         <div className="flex items-center justify-between px-6 py-4">
           <h2 className="text-lg font-semibold">{modalContent.title}</h2>
           <button
@@ -266,20 +265,15 @@ export default function BranchVerificationModal({
             className={`p-1 text-gray-400 hover:text-gray-600 ${
               isProcessing ? "hover:text-red-600" : ""
             }`}
-            title={
-              isProcessing
-                ? t("UNMATCHED_BRANCH_MODAL.CANCEL_OPERATION")
-                : t("common:CLOSE")
-            }>
+            title={isProcessing ? t("UNMATCHED_BRANCH_MODAL.CANCEL_OPERATION") : t("common:CLOSE")}
+          >
             <X size={20} />
           </button>
         </div>
 
         <div className="px-6 pb-4">{modalContent.content}</div>
 
-        <div className="flex justify-end space-x-2 px-6 py-4">
-          {modalContent.footer}
-        </div>
+        <div className="flex justify-end space-x-2 px-6 py-4">{modalContent.footer}</div>
       </div>
     </div>
   );

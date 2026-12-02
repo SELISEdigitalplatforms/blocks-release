@@ -1,3 +1,4 @@
+import { ReleaseDashboardOverview } from "./dashboard/overview";
 import { Navigate, Outlet, type RouteObject } from "react-router";
 import {
   AuthResolver,
@@ -5,39 +6,15 @@ import {
   ProtectedGuard,
   LoginPage,
   CallbackPage,
-  ConsoleLayout,
-  ConsolePage,
-  DashboardRoute,
-  DashboardOverview,
-  // ProjectOverviewRoute / DashboardRoute are URL-addressable route elements:
-  // they hydrate the selected project from the URL param (:tenantGroupId / :itemId),
-  // validate it (redirecting to /app/console when invalid), inject the id into the
-  // navigation-menu paths, and render ProjectOverviewLayout / DashboardLayout
-  // (which self-wrap the impersonation guards) with an <Outlet /> for children.
 } from "@seliseblocks/genesis-os";
 import { ProfilePage } from "@seliseblocks/genesis-os";
 import DeploymentPage from "./deployment/deployment";
 import DeploymentRepoDetailsPage from "./deployment/deployment-repo-details";
 import DeploymentLogsPage from "./deployment/deployment-logs";
 import DeploymentLivePage from "./deployment/deployment-live";
-import { useNavigationMenus } from "@/hooks/use-navigation-menus";
+import { ReleaseDashboardRoute } from "@/layouts/release-dashboard-route";
+import { ReleaseConsoleLayout, ReleaseConsolePage } from "@/layouts/release-console-route";
 import { DeploymentLayout } from "@/layouts/deployment-layout";
-
-const redirectPaths: Record<string, string> = {
-  "/app/release/monitor/*": "/app/release",
-  "/app/release/monitor/incidents/*": "/app/release",
-};
-
-// Menu names depend on the language, so they are read inside a component.
-function LocalizedDashboardRoute() {
-  const navigationMenus = useNavigationMenus();
-  return (
-    <DashboardRoute
-      redirectPaths={redirectPaths}
-      navigationMenus={navigationMenus}
-    />
-  );
-}
 
 export const routes = [
   {
@@ -81,22 +58,18 @@ export const routes = [
           // Bare /app → console.
           { index: true, element: <Navigate to="/app/console" replace /> },
 
-          // Console: ConsoleLayout self-wraps ImpersonationChecker + ImpersonationTerminator.
+          // Console: genesis-os's top-bar shell + frosted frame, with the impersonation guards.
           {
-            element: (
-              <ConsoleLayout>
-                <Outlet />
-              </ConsoleLayout>
-            ),
+            element: <ReleaseConsoleLayout />,
             children: [
-              { path: "console", element: <ConsolePage /> },
+              { path: "console", element: <ReleaseConsolePage /> },
               { path: "profile", element: <ProfilePage /> },
             ],
           },
           // Impersonated project scope: /app/:itemId/*
           {
             path: ":itemId",
-            element: <LocalizedDashboardRoute />,
+            element: <ReleaseDashboardRoute />,
             children: [
               {
                 index: true,
@@ -104,7 +77,7 @@ export const routes = [
               },
               {
                 path: "dashboard",
-                element: <DashboardOverview />,
+                element: <ReleaseDashboardOverview />,
               },
               {
                 element: <DeploymentLayout />,

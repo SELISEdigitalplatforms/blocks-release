@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header/page-header";
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useT } from "@seliseblocks/genesis-os";
@@ -10,10 +11,7 @@ import { ChevronLeft } from "lucide-react";
 import DeploymentLogsTab from "@blocks-deployment/components/deployment-details/tabs/deployment-logs-tab";
 import SASTTab from "@blocks-deployment/components/deployment-details/tabs/sast-tab";
 import SCATab from "@blocks-deployment/components/deployment-details/tabs/sca-tab";
-import {
-  DeploymentEventGroup,
-  DeploymentEventType,
-} from "@blocks-deployment/models/live-logs";
+import { DeploymentEventGroup, DeploymentEventType } from "@blocks-deployment/models/live-logs";
 import ComingSoonTab from "@blocks-deployment/components/deployment-details/tabs/coming-soon";
 import { IHttpError } from "@blocks-deployment/models/github-info";
 import { useScopedPath } from "@/hooks/use-scoped-path";
@@ -80,9 +78,7 @@ const DeploymentDetails = () => {
     return Array.isArray(buildId) ? buildId[0] : buildId;
   }, [buildId]);
 
-  const [activeTab, setActiveTab] = useState(
-    () => tabFromUrl || "deployment-logs",
-  );
+  const [activeTab, setActiveTab] = useState(() => tabFromUrl || "deployment-logs");
   // A ?tab= in the URL selects that tab, including when it changes later.
   const [syncedTabFromUrl, setSyncedTabFromUrl] = useState(tabFromUrl);
   if (syncedTabFromUrl !== tabFromUrl) {
@@ -94,14 +90,7 @@ const DeploymentDetails = () => {
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
 
   const queryResult = useGetCardProjectAndBranch(buildIdStr ?? "");
-  const {
-    data: apiResponse,
-    isSuccess,
-    isError,
-    error,
-    isLoading,
-    refetch,
-  } = queryResult;
+  const { data: apiResponse, isSuccess, isError, error, isLoading, refetch } = queryResult;
 
   const cardData = (apiResponse as IDeploymentResponse | undefined)?.data;
 
@@ -189,23 +178,27 @@ const DeploymentDetails = () => {
               <Button variant={"ghost"} onClick={handleGoBack} className="pl-0">
                 <ChevronLeft size={20} />
               </Button>
-              <h1 className="text-2xl font-bold text-high-emphasis">
-                {buildIdStr}
-              </h1>
+              <PageHeader
+                className="mb-0 sm:mb-0"
+                title={buildIdStr ?? ""}
+                description={t("DEPLOYMENT_DETAILS.DESCRIPTION")}
+              />
             </div>
           </div>
 
           <div className="w-fit">
-            <nav className="flex rounded-lg bg-blocks-primary-shades-300 p-1">
+            <nav
+              className="frost-tabs flex max-w-full overflow-x-auto"
+              aria-label={t("DEPLOYMENT_DETAILS.TABS_LABEL")}
+            >
               {tabs.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`mx-0.5 rounded-md px-4 py-2 text-sm font-medium transition-all duration-200 ${
-                    activeTab === tab.id
-                      ? "bg-background shadow-xs"
-                      : "text-medium-emphasis hover:bg-secondary"
-                  }`}>
+                  aria-pressed={activeTab === tab.id}
+                  data-state={activeTab === tab.id ? "active" : "inactive"}
+                  className="frost-tab shrink-0 whitespace-nowrap text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
                   {tab.label}
                 </button>
               ))}

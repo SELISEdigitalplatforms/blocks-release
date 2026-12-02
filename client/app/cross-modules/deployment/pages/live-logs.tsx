@@ -1,3 +1,4 @@
+import { PageHeader } from "@/components/page-header/page-header";
 import { Button } from "@/components/ui-kits/button/button";
 import { useParams, useNavigate } from "react-router";
 import { useGetCardProjectAndBranch } from "@/cross-modules/deployment/hooks/use-github-info";
@@ -71,15 +72,14 @@ const LiveLogs = () => {
       <div className="mt-4 flex h-full flex-col items-center gap-4">
         <div className="flex w-full flex-col items-start gap-4">
           <div className="flex w-full justify-start">
-            <Button
-              onClick={handleSubmit}
-              variant={"ghost"}
-              className="pl-0 pt-0">
+            <Button onClick={handleSubmit} variant={"ghost"} className="pl-0 pt-0">
               <ChevronLeft size={20} />
             </Button>
-            <h1 className="text-2xl font-bold text-high-emphasis">
-              {buildIdStr}
-            </h1>
+            <PageHeader
+              className="mb-0 sm:mb-0"
+              title={buildIdStr ?? ""}
+              description={t("LIVE_LOGS.DESCRIPTION")}
+            />
           </div>
           <DeploymentGeneralInfo
             buildId={buildIdStr}
@@ -89,10 +89,7 @@ const LiveLogs = () => {
             isSuccess={isSuccess}
             showStatus={false}
           />
-          <LiveDeploymentLogs
-            buildId={buildIdStr}
-            historicalEvents={cardData?.events}
-          />
+          <LiveDeploymentLogs buildId={buildIdStr} historicalEvents={cardData?.events} />
         </div>
       </div>
     </>

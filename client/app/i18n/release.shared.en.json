@@ -155,5 +155,13 @@
   "USER_DROPDOWN_MENU.MY_PROFILE": "My profile",
   "USER_DROPDOWN_MENU.PRIVACY": "Privacy",
   "USER_DROPDOWN_MENU.PROFILE_ALT": "Profile",
-  "USER_DROPDOWN_MENU.SUPPORT": "Support"
+  "USER_DROPDOWN_MENU.SUPPORT": "Support",
+  "NAVIGATION_MENUS.OVERVIEW_DESCRIPTION": "Project details, service endpoints, and API integration.",
+  "NAVIGATION_MENUS.DEPLOYMENT_DESCRIPTION": "Manage repository deployments, builds, and release activity.",
+  "NAVIGATION_MENUS.ENVIRONMENTS_DESCRIPTION": "Choose an environment to view its deployments.",
+  "SHELL.SWITCH_FAILED": "Unable to switch environment",
+  "SHELL.SEARCH_PROFILE": "profile",
+  "SHELL.SEARCH_THEME": "theme",
+  "SHELL.SEARCH_OVERVIEW": "overview",
+  "SHELL.SEARCH_DEPLOYMENT": "deployment"
 }

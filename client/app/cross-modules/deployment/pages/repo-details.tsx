@@ -1,10 +1,11 @@
+import { PageHeader } from "@/components/page-header/page-header";
 import { useT } from "@seliseblocks/genesis-os";
 import { Button } from "@/components/ui-kits/button/button";
 import { useProjectStore } from "@/store/project.store";
 import DeploymentSettingsModal from "@blocks-deployment/components/deployment-details/deployment-settings-modal/deployment-settings-modal";
 import DeploymentObservability from "@blocks-deployment/components/deployment-details/shared/deployment-observability";
 import { GitBranch, Rocket, Settings } from "lucide-react";
-import LoadingSpinner from "@/components/loader-spinner/loader-spinner";
+import { ContentSkeleton } from "@/components/content-skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
@@ -41,14 +42,8 @@ import { DEPLOYMENT_OPTIONS_DETAILS } from "@blocks-deployment/models/deployment
 import { CustomDomainOnlyTarget } from "@blocks-deployment/components/deployment-details/shared/custom-domain-only-target";
 import { isCustomDomainOnly } from "@blocks-deployment/utils/custom-domain.utils";
 import type { IDeploymentStartResponse } from "@blocks-deployment/models/utils";
-import {
-  webhookRefusalText,
-  webhookWarningText,
-} from "@blocks-deployment/models/webhook-messages";
-import {
-  DeploymentFormData,
-  IHttpError,
-} from "@blocks-deployment/models/github-info";
+import { webhookRefusalText, webhookWarningText } from "@blocks-deployment/models/webhook-messages";
+import { DeploymentFormData, IHttpError } from "@blocks-deployment/models/github-info";
 import { TabsContent } from "@radix-ui/react-tabs";
 import { useQueryState } from "nuqs";
 import Alert from "../components/alert/alert";
@@ -154,24 +149,21 @@ export default function RepoDetails() {
   const scoped = useScopedPath();
   // A string, unlike the function useScopedPath returns, is stable across renders.
   const deploymentPath = scoped("deployment");
-  const { projectKey, projectEnvironment, projectName, tenantGroupId } =
-    useSelectedProjectInfo();
+  const { projectKey, projectEnvironment, projectName, tenantGroupId } = useSelectedProjectInfo();
 
   const [isDeploying, setIsDeploying] = useState(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
-  const [isDeploymentSettingsForDeploy, setIsDeploymentSettingsForDeploy] =
-    useState(false);
+  const [isDeploymentSettingsForDeploy, setIsDeploymentSettingsForDeploy] = useState(false);
   // 1-based, matching the API. Reset whenever the page would otherwise point past the end.
   const [historyPageNumber, setHistoryPageNumber] = useState(1);
 
   const { mutate: deployManually } = useInitialRepoDeployment();
   const { mutate: deleteDeployment } = useDeleteDeployment();
 
-  const { mutate: initialDeploy, isPending: isInitialDeploying } =
-    useInitialRepoDeployment();
+  const { mutate: initialDeploy, isPending: isInitialDeploying } = useInitialRepoDeployment();
   // A "?refresh=true" landing bypasses the cached repo details on the first read. Read once
   // up front so the very first query already skips the cache; the effect below only tidies
   // the URL.
@@ -231,10 +223,7 @@ export default function RepoDetails() {
       const httpError = error as IHttpError;
       const errorResponse = httpError.errors;
 
-      if (
-        errorResponse.data?.repo === null &&
-        errorResponse.isSuccess === false
-      ) {
+      if (errorResponse.data?.repo === null && errorResponse.isSuccess === false) {
         navigate(deploymentPath);
       }
     }
@@ -242,9 +231,7 @@ export default function RepoDetails() {
 
   // The repo's branch has no builds to show when the server reports the lookup failed.
   const isBranchMissing =
-    (!repoDetails ||
-      !repoDetails?.data?.build ||
-      !Array.isArray(repoDetails?.data?.build)) &&
+    (!repoDetails || !repoDetails?.data?.build || !Array.isArray(repoDetails?.data?.build)) &&
     repoDetails?.isSuccess === false;
 
   const filteredBuilds = useMemo<IPipeline[]>(() => {
@@ -256,12 +243,10 @@ export default function RepoDetails() {
           const matchesBranch = build.branch === repoDetails?.data?.repo.branch;
           return matchesBranch;
         })
-        .map(
-          (build: IPipeline): IPipeline => ({
-            ...build,
-            events: [],
-          }),
-        ) ?? []
+        .map((build: IPipeline): IPipeline => ({
+          ...build,
+          events: [],
+        })) ?? []
     );
   }, [repoDetails, isBranchMissing]);
 
@@ -295,17 +280,14 @@ export default function RepoDetails() {
       return null;
     }
 
-    const latest = builds.reduce<IPipeline | null>(
-      (latest, current) => {
-        if (!latest) return current;
+    const latest = builds.reduce<IPipeline | null>((latest, current) => {
+      if (!latest) return current;
 
-        const latestDate = new Date(latest.createdDate);
-        const currentDate = new Date(current.createdDate);
+      const latestDate = new Date(latest.createdDate);
+      const currentDate = new Date(current.createdDate);
 
-        return currentDate > latestDate ? current : latest;
-      },
-      null,
-    );
+      return currentDate > latestDate ? current : latest;
+    }, null);
 
     return latest;
   }, [repoDetails]);
@@ -382,9 +364,7 @@ export default function RepoDetails() {
       {
         onSuccess: (deployResponse) => {
           if (deployResponse && deployResponse.buildId) {
-            navigate(
-              scoped(`deployment/repo/${repoId}/deployment-live/${deployResponse.buildId}`),
-            );
+            navigate(scoped(`deployment/repo/${repoId}/deployment-live/${deployResponse.buildId}`));
             setIsDeploying(false);
           } else {
             navigate(scoped("deployment"));
@@ -429,9 +409,7 @@ export default function RepoDetails() {
       {
         onSuccess: (response) => {
           if (response && response.buildId) {
-            navigate(
-              scoped(`deployment/repo/${repoId}/deployment-live/${response.buildId}`),
-            );
+            navigate(scoped(`deployment/repo/${repoId}/deployment-live/${response.buildId}`));
             setIsDeploying(false);
           } else {
             navigate(scoped("deployment"));
@@ -453,8 +431,7 @@ export default function RepoDetails() {
           toast({
             title: t("REPO_DETAILS.DEPLOYMENT_FAILED_TITLE"),
             description:
-              webhookRefusalText(error, repoName, { deploy: true }) ??
-              error.errors.message,
+              webhookRefusalText(error, repoName, { deploy: true }) ?? error.errors.message,
             variant: "destructive",
           });
         },
@@ -482,17 +459,13 @@ export default function RepoDetails() {
 
         toast({
           title: t("REPO_DETAILS.DELETION_STARTED_TITLE"),
-          description:
-            response?.message ||
-            t("REPO_DETAILS.DELETION_STARTED_DESCRIPTION"),
+          description: response?.message || t("REPO_DETAILS.DELETION_STARTED_DESCRIPTION"),
           variant: "success",
         });
       },
       onError: (error: CustomError) => {
         const errorMessage =
-          error?.errors?.message ||
-          error?.message ||
-          t("REPO_DETAILS.DELETE_FAILED");
+          error?.errors?.message || error?.message || t("REPO_DETAILS.DELETE_FAILED");
 
         toast({
           title: t("REPO_DETAILS.DELETION_FAILED_TITLE"),
@@ -524,9 +497,7 @@ export default function RepoDetails() {
   const hasLiveDeployment = Boolean(repoDetails?.data?.repo?.deployedNamespace);
 
   const deploymentUrl =
-    latestBuild?.defaultDeploymentUrl ||
-    repoDetails?.data?.repo?.defaultDeploymentUrl ||
-    "";
+    latestBuild?.defaultDeploymentUrl || repoDetails?.data?.repo?.defaultDeploymentUrl || "";
 
   // The latest build is what is live; before the first build, the repository's own setting.
   const domainTarget = latestBuild ?? repoDetails?.data?.repo;
@@ -535,8 +506,7 @@ export default function RepoDetails() {
     ? domainTarget?.customDeploymentUrl || ""
     : deploymentUrl;
 
-  const repoDisplayName =
-    latestBuild?.repoName.split("/").pop() || latestBuild?.repoName;
+  const repoDisplayName = latestBuild?.repoName.split("/").pop() || latestBuild?.repoName;
 
   const handleSettingsClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -558,9 +528,7 @@ export default function RepoDetails() {
     return (
       <div className="flex h-screen items-center justify-center">
         <div className="text-center">
-          <div className="mb-4 text-lg text-red-600">
-            {t("REPO_DETAILS.MISSING_PARAMETERS")}
-          </div>
+          <div className="mb-4 text-lg text-red-600">{t("REPO_DETAILS.MISSING_PARAMETERS")}</div>
           <div className="mb-4 text-sm text-low-emphasis">
             {/* eslint-disable-line no-restricted-syntax -- URL parameter names, shown as code identifiers */}
             repoId: {repoId || "MISSING"}
@@ -571,7 +539,8 @@ export default function RepoDetails() {
           <div className="space-x-2">
             <button
               onClick={() => navigate(-1)}
-              className="rounded bg-gray-500 px-4 py-2 text-white">
+              className="rounded bg-gray-500 px-4 py-2 text-white"
+            >
               {t("REPO_DETAILS.GO_BACK")}
             </button>
           </div>
@@ -580,13 +549,10 @@ export default function RepoDetails() {
     );
   }
   if (isLoading) {
-    return <LoadingSpinner variant="overlay" label={t("common:LOADING")} />;
+    return <ContentSkeleton label={t("common:LOADING")} />;
   }
 
-  if (
-    repoDetails?.data?.build.length === 0 &&
-    repoDetails?.data?.repo !== null
-  ) {
+  if (repoDetails?.data?.build.length === 0 && repoDetails?.data?.repo !== null) {
     const preDeployTab = preDeployTabFor(tabId);
 
     return (
@@ -595,10 +561,11 @@ export default function RepoDetails() {
           <div className="flex items-center gap-2">
             <BackIconButton onClick={handleGoBack} data-testid="back-button" />
             <div>
-              <h1 className="text-2xl font-semibold">{t("REPO_DETAILS.REPOSITORY_DETAILS")}</h1>
-              <div className="text-sm text-muted-foreground">
-                {repoDetails?.data?.repo.repoName || ""}
-              </div>
+              <PageHeader
+                className="mb-0 sm:mb-0"
+                title={t("REPO_DETAILS.REPOSITORY_DETAILS")}
+                description={repoDetails?.data?.repo.repoName || ""}
+              />
             </div>
           </div>
 
@@ -635,23 +602,20 @@ export default function RepoDetails() {
 
             <TabsContent value="details">
               <Card>
-                <div className="flex h-auto flex-col items-center justify-center self-stretch rounded-sm bg-background px-1 py-5">
-                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-secondary">
-                    <GitBranch className="h-8 w-8 text-low-emphasis" />
+                <div className="flex h-auto flex-col items-center justify-center self-stretch rounded-sm bg-transparent px-1 py-5">
+                  <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-primary/10">
+                    <GitBranch className="h-8 w-8 text-primary" />
                   </div>
                   <div className="flex flex-col items-center gap-2">
                     <h3 className="py-4 text-xl font-semibold text-high-emphasis">
                       {t("REPO_DETAILS.NO_DEPLOYMENTS")}
                     </h3>
 
-                    <p className="max-w-md items-center text-center text-sm text-low-emphasis">
+                    <p className="max-w-md items-center text-center text-sm text-muted-foreground">
                       {t("REPO_DETAILS.NOT_DEPLOYED_YET")}
                     </p>
                   </div>
-                  <Button
-                    onClick={handleDeploy}
-                    disabled={isProcessing}
-                    className="mt-4">
+                  <Button onClick={handleDeploy} disabled={isProcessing} className="mt-4">
                     {t("REPO_DETAILS.DEPLOY_NOW")}
                   </Button>
                 </div>
@@ -669,10 +633,7 @@ export default function RepoDetails() {
             </TabsContent>
 
             <TabsContent value="secrets">
-              <SecretsTab
-                repoId={repoId}
-                repoName={repoDetails?.data?.repo.repoName}
-              />
+              <SecretsTab repoId={repoId} repoName={repoDetails?.data?.repo.repoName} />
             </TabsContent>
           </Tabs>
         </div>
@@ -692,15 +653,17 @@ export default function RepoDetails() {
       <div className="mt-2 space-y-2">
         <div className="mb-4 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-2">
-            <BackIconButton
-              onClick={handleGoBack}
-              data-testid="back-button"
-            />
+            <BackIconButton onClick={handleGoBack} data-testid="back-button" />
             <div>
-              <h1 className="text-lg font-semibold sm:text-2xl">
-                {latestBuild?.repoName.split("/").pop() ||
-                  latestBuild?.repoName}
-              </h1>
+              <PageHeader
+                className="mb-0 sm:mb-0"
+                title={
+                  latestBuild?.repoName.split("/").pop() ||
+                  latestBuild?.repoName ||
+                  t("REPO_DETAILS.REPOSITORY_DETAILS")
+                }
+                description={t("REPO_DETAILS.DESCRIPTION")}
+              />
             </div>
           </div>
 
@@ -723,9 +686,7 @@ export default function RepoDetails() {
               <div className="flex h-8 w-8 items-center justify-center">
                 <Settings size={20} />
               </div>
-              <span className="hidden sm:inline">
-                {t("REPO_DETAILS.CONFIGURE")}
-              </span>
+              <span className="hidden sm:inline">{t("REPO_DETAILS.CONFIGURE")}</span>
             </Button>
           </div>
         </div>
@@ -733,16 +694,16 @@ export default function RepoDetails() {
           value={tabId}
           onValueChange={(value: string) =>
             tabChangedHandler(value as keyof typeof REPO_DETAILS_PROVIDERS)
-          }>
+          }
+        >
           <div className="mb-5 mt-6 flex items-center justify-between rounded text-base">
             <div className="md:hidden">
               <Select
                 value={tabId}
                 onValueChange={(value: string) =>
-                  tabChangedHandler(
-                    value as keyof typeof REPO_DETAILS_PROVIDERS,
-                  )
-                }>
+                  tabChangedHandler(value as keyof typeof REPO_DETAILS_PROVIDERS)
+                }
+              >
                 <SelectTrigger className="w-52">
                   <SelectValue />
                 </SelectTrigger>
@@ -784,13 +745,12 @@ export default function RepoDetails() {
                           variant="outline"
                           onClick={() => setIsModalOpen(true)}
                           disabled={isDeploying || isDeleting}
-                          className="w-full shadow-xs sm:w-auto">
+                          className="w-full shadow-xs sm:w-auto"
+                        >
                           <div className="flex items-center justify-center gap-2">
                             <Rocket size={20} />
                             <span>
-                              {isDeploying
-                                ? t("REPO_DETAILS.DEPLOYING")
-                                : t("REPO_DETAILS.DEPLOY")}
+                              {isDeploying ? t("REPO_DETAILS.DEPLOYING") : t("REPO_DETAILS.DEPLOY")}
                             </span>
                           </div>
                         </Button>
@@ -829,22 +789,18 @@ export default function RepoDetails() {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="block truncate text-sm text-primary hover:underline"
-                          onClick={(e) => e.stopPropagation()}>
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {latestBuild?.repoUrl || t(REPO_DETAILS_NOT_AVAILABLE)}
                         </a>
                       </div>
 
                       <div className="space-y-2">
-                        <p className="text-sm text-low-emphasis">
-                          {t("REPO_DETAILS.DEPLOYS_TO")}
-                        </p>
+                        <p className="text-sm text-low-emphasis">{t("REPO_DETAILS.DEPLOYS_TO")}</p>
                         {customDomainOnly ? (
                           <CustomDomainOnlyTarget url={deploymentUrl} />
                         ) : (
-                          <DeploymentTargetLink
-                            isLive={hasLiveDeployment}
-                            url={deploymentUrl}
-                          />
+                          <DeploymentTargetLink isLive={hasLiveDeployment} url={deploymentUrl} />
                         )}
                       </div>
 
@@ -853,21 +809,18 @@ export default function RepoDetails() {
                           {t("REPO_DETAILS.CUSTOM_DEPLOYMENT_URL")}
                         </p>
                         {repoDetails?.data?.repo?.customDeploymentUrl &&
-                        repoDetails?.data?.repo?.customDeploymentUrl !==
-                          "N/A" ? (
+                        repoDetails?.data?.repo?.customDeploymentUrl !== "N/A" ? (
                           <CopyToClipboardButton
-                            textToCopy={
-                              repoDetails?.data?.repo?.customDeploymentUrl
-                            }
-                            isHoverable={false}>
+                            textToCopy={repoDetails?.data?.repo?.customDeploymentUrl}
+                            isHoverable={false}
+                          >
                             <a
-                              href={
-                                repoDetails?.data?.repo?.customDeploymentUrl
-                              }
+                              href={repoDetails?.data?.repo?.customDeploymentUrl}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="block truncate text-sm text-primary hover:underline"
-                              onClick={(e) => e.stopPropagation()}>
+                              onClick={(e) => e.stopPropagation()}
+                            >
                               {repoDetails?.data?.repo?.customDeploymentUrl}
                             </a>
                           </CopyToClipboardButton>
@@ -889,9 +842,7 @@ export default function RepoDetails() {
                             hasLiveDeployment={hasLiveDeployment}
                             latestBuild={latestBuild}
                             buildStatus={latestBuild?.status}
-                            repoStatus={
-                              repoDetails?.data?.repo?.lastDeploymentStatus
-                            }
+                            repoStatus={repoDetails?.data?.repo?.lastDeploymentStatus}
                           />
                         </div>
 
@@ -902,10 +853,7 @@ export default function RepoDetails() {
                           <span className="text-sm">
                             {latestBuild
                               ? formatFullDate(
-                                  new Date(
-                                    repoDetails?.data?.repo
-                                      ?.lastDeploymentDate as string,
-                                  ),
+                                  new Date(repoDetails?.data?.repo?.lastDeploymentDate as string),
                                 )
                               : t(REPO_DETAILS_NOT_AVAILABLE)}
                           </span>
@@ -931,10 +879,7 @@ export default function RepoDetails() {
                     </div>
                   </div>
                   <div className="w-full">
-                    <Separator
-                      orientation="horizontal"
-                      className="my-2 w-full"
-                    />
+                    <Separator orientation="horizontal" className="my-2 w-full" />
 
                     <div className="flex w-full flex-col gap-3 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between">
                       <h3 className="text-lg font-semibold">
@@ -958,39 +903,27 @@ export default function RepoDetails() {
             </div>
           </TabsContent>
           <TabsContent value="history">
-            <Card>
-              <div className="flex w-full flex-col gap-3 pb-2 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex flex-col items-start gap-2">
-                  <h3 className="text-lg font-semibold">
-                    {t("REPO_DETAILS.DEPLOYMENT_HISTORY")}
-                  </h3>
-                </div>
-              </div>
-              <DeploymentObservability
-                builds={filteredBuilds}
-                startIndex={
-                  (historyPageNumber - 1) * HISTORY_BUILD_PAGE_SIZE + 1
-                }
-                totalCount={totalBuildCount}
-                dataUpdatedAt={dataUpdatedAt}
-              />
-              {totalBuildCount > HISTORY_BUILD_PAGE_SIZE && (
-                <div className="mt-4 flex items-center px-4 pb-4 md:justify-end">
+            <DeploymentObservability
+              title={t("REPO_DETAILS.DEPLOYMENT_HISTORY")}
+              description={t("REPO_DETAILS.HISTORY_DESCRIPTION")}
+              builds={filteredBuilds}
+              startIndex={(historyPageNumber - 1) * HISTORY_BUILD_PAGE_SIZE + 1}
+              totalCount={totalBuildCount}
+              dataUpdatedAt={dataUpdatedAt}
+              footerActions={
+                totalBuildCount > HISTORY_BUILD_PAGE_SIZE ? (
                   <Pagination
                     page={historyPageNumber - 1}
                     pageSize={HISTORY_BUILD_PAGE_SIZE}
                     onChange={handleHistoryPageChange}
                     totalCount={totalBuildCount}
                   />
-                </div>
-              )}
-            </Card>
+                ) : undefined
+              }
+            />
           </TabsContent>
           <TabsContent value="secrets">
-            <SecretsTab
-              repoId={repoId}
-              repoName={repoDetails?.data?.repo.repoName}
-            />
+            <SecretsTab repoId={repoId} repoName={repoDetails?.data?.repo.repoName} />
           </TabsContent>
         </Tabs>
       </div>

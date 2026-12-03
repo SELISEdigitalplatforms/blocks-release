@@ -235,7 +235,7 @@ export default function RepoDetails() {
         errorResponse.data?.repo === null &&
         errorResponse.isSuccess === false
       ) {
-        navigate(deploymentPath);
+        void navigate(deploymentPath);
       }
     }
   }, [isError, error, navigate, deploymentPath]);
@@ -276,7 +276,7 @@ export default function RepoDetails() {
       });
 
       const redirectTimer = setTimeout(() => {
-        navigate(`/app/project/${tenantGroupId}/environments`);
+        void navigate(`/app/project/${tenantGroupId}/environments`);
       }, 5000);
 
       return () => clearTimeout(redirectTimer);

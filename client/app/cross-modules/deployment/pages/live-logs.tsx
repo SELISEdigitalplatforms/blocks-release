@@ -41,7 +41,7 @@ const LiveLogs = () => {
       const errorResponse = httpError.errors;
 
       if (errorResponse.data === null && errorResponse.isSuccess === false) {
-        navigate(deploymentPath);
+        void navigate(deploymentPath);
       }
     }
   }, [isError, error, navigate, deploymentPath]);

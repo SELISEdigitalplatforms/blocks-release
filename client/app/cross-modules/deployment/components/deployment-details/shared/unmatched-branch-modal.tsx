@@ -132,7 +132,7 @@ export default function BranchVerificationModal({
 
       if (!skipInitialVerification) {
         // eslint-disable-next-line react-hooks/set-state-in-effect -- only sets state after awaiting refetch()
-        handleBranchVerification();
+        void handleBranchVerification();
       }
     } else {
       isRetryingRef.current = false;

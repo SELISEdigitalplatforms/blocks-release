@@ -53,7 +53,7 @@ const DeployedLogs: React.FC<DeployedLogsProps> = ({
   // steps for the new record are in place before it is painted.
   const [syncedFrom, setSyncedFrom] = useState<{
     isSuccess?: boolean;
-    cardData?: typeof cardData;
+    cardData?: IDeploymentPageData;
     buildId?: string;
   } | null>(null);
   if (

@@ -12,10 +12,14 @@
 @utility container {
   padding-inline: 2rem;
   @media (width >= 40rem) {
-    max-width: none;
+    & {
+      max-width: none;
+    }
   }
   @media (width >= 1400px) {
-    max-width: 1400px;
+    & {
+      max-width: 1400px;
+    }
   }
 }
 

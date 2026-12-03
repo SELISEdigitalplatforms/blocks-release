@@ -135,7 +135,8 @@ namespace XUnitTest.Devops.Deployment
         private LogRetrievalService Poller()
         {
             var service = new LogRetrievalService(_f.BuildRepo.Object, _f.RepoRepo.Object, _runs.Object,
-                _f.MessageClient.Object, _f.Notification.Object, _f.DataGatewayRepo.Object, null!, _clock);
+                _f.MessageClient.Object, _f.Notification.Object, _f.DataGatewayRepo.Object, null!);
+            service.Time = _clock;
             service.Delay = wait =>
             {
                 _waits.Add(wait);

@@ -157,7 +157,7 @@ const DeploymentSettingsModal = ({
         errorResponse.data?.repo === null &&
         errorResponse.isSuccess === false
       ) {
-        navigate(deploymentPath);
+        void navigate(deploymentPath);
       }
     }
   }, [isError, error, navigate, deploymentPath]);

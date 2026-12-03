@@ -11,15 +11,11 @@
 
 @utility container {
   padding-inline: 2rem;
-  @media (width >= 40rem) {
-    & {
-      max-width: none;
-    }
+  @variant min-[40rem] {
+    max-width: none;
   }
-  @media (width >= 1400px) {
-    & {
-      max-width: 1400px;
-    }
+  @variant min-[1400px] {
+    max-width: 1400px;
   }
 }
 

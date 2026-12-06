@@ -45,7 +45,7 @@ export function ProjectList() {
   const handleProjectSelect = (project: IProject) => {
     if (DEPLOYMENT_REPO_PATH.test(pathname)) {
       pendingProjectRef.current = project;
-      navigate(DEPLOYMENT_REPO_REDIRECT, { replace: true });
+      void navigate(DEPLOYMENT_REPO_REDIRECT, { replace: true });
       return;
     }
 

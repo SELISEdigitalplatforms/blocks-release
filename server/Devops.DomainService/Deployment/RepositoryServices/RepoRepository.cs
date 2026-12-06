@@ -232,8 +232,6 @@ public class RepoRepository : IRepoRepository
             sets.Add(update.Set(r => r.DeploySettings, request.deploySettings));
         if (!string.IsNullOrWhiteSpace(request.DeploymentType))
             sets.Add(update.Set(r => r.DeploymentType, request.DeploymentType));
-        if (!string.IsNullOrWhiteSpace(request.CustomDomain))
-            sets.Add(update.Set(r => r.CustomDeploymentUrl, request.CustomDomain));
         if (request.IsCustomDomainOnly is not null)
             sets.Add(update.Set(r => r.IsCustomDomainOnly, request.IsCustomDomainOnly.Value));
         if (!string.IsNullOrWhiteSpace(request.LastDeploymentStatus))

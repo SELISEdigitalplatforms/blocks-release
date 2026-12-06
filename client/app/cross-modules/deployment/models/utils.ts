@@ -66,7 +66,6 @@ export interface IChangeSettings {
 
 export interface IUpdateRepoSettingsPayload {
   repoId: string;
-  customDomain: string;
   lastDeploymentStatus: string;
   projectEnv?: string;
   projectName?: string;

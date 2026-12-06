@@ -141,7 +141,7 @@ export const OidcSigninForm = () => {
       });
 
       if (res.enable_mfa) {
-        navigate(
+        void navigate(
           buildOIDCNavigationUrl(
             `/mfa-check?mfa_id=${res.mfaId}&mfa_type=${res.mfaType}`,
           ),
@@ -166,7 +166,7 @@ export const OidcSigninForm = () => {
     } catch (_error: unknown) {
       const apiError = _error as { error?: string; error_description?: string };
       const baseUrl = buildOIDCNavigationUrl(`/oidc/error`);
-      navigate(withErrorQuery(baseUrl, apiError));
+      void navigate(withErrorQuery(baseUrl, apiError));
     } finally {
       setIsPending(false);
     }

@@ -89,7 +89,7 @@ const recover = (): Promise<void> => {
 };
 
 function onWake() {
-  if (wanted) recover();
+  if (wanted) void recover();
 }
 
 function onVisibility() {
@@ -118,7 +118,7 @@ const buildConnection = (): HubConnection => {
   conn.onclose((err) => {
     console.error("[NotificationHub] Connection closed.", err);
     // The server closes the hub when the login expires: log in again, then start again.
-    if (wanted && conn === connection) recover();
+    if (wanted && conn === connection) void recover();
   });
 
   return conn;

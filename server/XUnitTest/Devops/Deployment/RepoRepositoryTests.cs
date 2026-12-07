@@ -214,7 +214,7 @@ namespace XUnitTest.Devops.Deployment
                 RepoId = "repo-1",
                 deploySettings = new DeploySettings(),
                 DeploymentType = "Auto",
-                CustomDomain = "https://custom.example.com",
+                IsCustomDomainOnly = true,
                 LastDeploymentStatus = "Succeeded",
                 LastDeploymentDate = DateTime.UtcNow,
             });
@@ -224,10 +224,53 @@ namespace XUnitTest.Devops.Deployment
                 MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry)).ToString();
             rendered.Should().Contain("DeploySettings");
             rendered.Should().Contain("DeploymentType");
-            rendered.Should().Contain("CustomDeploymentUrl");
+            rendered.Should().Contain("IsCustomDomainOnly");
             rendered.Should().Contain("LastDeploymentStatus");
             rendered.Should().Contain("LastDeploymentDate");
         }
+
+        // The custom domain is set only through repo-update, which refuses blocked and taken domains;
+        // a settings body that carries one (as the Settings modal and any hand-made request may) never writes it.
+        [Fact]
+        public async Task UpdateRepo_ASettingsBodyCarryingACustomDomain_NeverWritesIt()
+        {
+            UpdateDefinition<Repo> applied = null;
+            _repos.Setup(c => c.UpdateOneAsync(
+                      It.IsAny<FilterDefinition<Repo>>(),
+                      It.IsAny<UpdateDefinition<Repo>>(),
+                      It.IsAny<UpdateOptions>(),
+                      It.IsAny<CancellationToken>()))
+                  .Callback<FilterDefinition<Repo>, UpdateDefinition<Repo>, UpdateOptions, CancellationToken>(
+                      (_, u, _, _) => applied = u)
+                  .ReturnsAsync(new UpdateResult.Acknowledged(1, 1, null));
+
+            await _sut.UpdateRepo(SettingsBody("{\"repoId\":\"repo-1\",\"deploymentType\":\"Auto\",\"customDomain\":\"web.other.com\"}"));
+
+            var rendered = applied.Render(new RenderArgs<Repo>(
+                MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<Repo>(),
+                MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry)).ToString();
+            rendered.Should().Contain("DeploymentType");
+            rendered.Should().NotContain("CustomDeploymentUrl");
+            rendered.Should().NotContain("web.other.com");
+        }
+
+        [Fact]
+        public async Task UpdateRepo_ASettingsBodyCarryingOnlyACustomDomain_WritesNothing()
+        {
+            var result = await _sut.UpdateRepo(SettingsBody("{\"repoId\":\"repo-1\",\"customDomain\":\"web.other.com\"}"));
+
+            result.Should().BeFalse();
+            _repos.Verify(c => c.UpdateOneAsync(
+                It.IsAny<FilterDefinition<Repo>>(),
+                It.IsAny<UpdateDefinition<Repo>>(),
+                It.IsAny<UpdateOptions>(),
+                It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        /// <summary>The request as the API binds a repo-settings-update body.</summary>
+        private static RepoUpdateRequest SettingsBody(string json) =>
+            System.Text.Json.JsonSerializer.Deserialize<RepoUpdateRequest>(json,
+                new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
 
         [Fact]
         public async Task UpdateRepo_RefusesARequestThatChangesNothing()
@@ -261,7 +304,7 @@ namespace XUnitTest.Devops.Deployment
         public async Task UpdateRepo_ARefusingValidationRule_ReachesTheCaller_AndNothingIsWritten()
         {
             var refused = new Blocks.Genesis.DataAccess.Rules.DataValidationResult();
-            refused.AddError("CustomDeploymentUrl", "CustomDeploymentUrl must end with .example.com", "Regex");
+            refused.AddError("DeploymentType", "DeploymentType must be Auto or Manual", "Regex");
             var access = new Mock<global::Devops.DomainService.Deployment.Interfaces.IReleaseDataAccess>();
             access.Setup(a => a.EditFilterAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<Repo>>(), It.IsAny<string>(), It.IsAny<string?>()))
                   .ReturnsAsync((string _, FilterDefinition<Repo> f, string _, string? _) => f);
@@ -272,7 +315,7 @@ namespace XUnitTest.Devops.Deployment
                 new Mock<ILogger<RepoRepository>>().Object, new Mock<IBlocksSecret>().Object, access.Object);
 
             // Not swallowed into "false" like a database error: the caller gets the rule's message.
-            var act = () => sut.UpdateRepo(new RepoUpdateRequest { RepoId = "repo-1", CustomDomain = "web.other.com" });
+            var act = () => sut.UpdateRepo(new RepoUpdateRequest { RepoId = "repo-1", DeploymentType = "Sometimes" });
 
             await act.Should().ThrowAsync<Blocks.Genesis.DataAccess.Rules.DataValidationException>();
             _repos.Verify(c => c.UpdateOneAsync(
@@ -443,7 +486,7 @@ namespace XUnitTest.Devops.Deployment
                 RepoId = "repo-1",
                 deploySettings = new DeploySettings(),
                 DeploymentType = "Auto",
-                CustomDomain = "https://custom.example.com",
+                IsCustomDomainOnly = true,
                 LastDeploymentStatus = "Succeeded",
                 LastDeploymentDate = DateTime.UtcNow,
             }, "tenant-b");
@@ -453,7 +496,7 @@ namespace XUnitTest.Devops.Deployment
                 MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry)).ToString();
             rendered.Should().Contain("DeploySettings");
             rendered.Should().Contain("DeploymentType");
-            rendered.Should().Contain("CustomDeploymentUrl");
+            rendered.Should().Contain("IsCustomDomainOnly");
             rendered.Should().Contain("LastDeploymentStatus");
             rendered.Should().Contain("LastDeploymentDate");
         }

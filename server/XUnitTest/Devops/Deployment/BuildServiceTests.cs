@@ -83,7 +83,7 @@ namespace XUnitTest.Devops.Deployment
             _f.Webhook.Setup(w => w.SetActiveAsync(It.IsAny<Repo>(), true, "tenant-b", "user-1"))
                 .ReturnsAsync(WebhookOutcome.Failure(WebhookCodes.NotConnected));
 
-            var result = await _f.BuildService().UpdateRepo(new RepoUpdateRequest { RepoId = "id", DeploymentType = "Auto", CustomDomain = "x.example.com" });
+            var result = await _f.BuildService().UpdateRepo(new RepoUpdateRequest { RepoId = "id", DeploymentType = "Auto", IsCustomDomainOnly = true });
 
             result.IsSuccess.Should().BeFalse();
             result.StatusCode.Should().Be(HttpStatusCode.BadRequest);

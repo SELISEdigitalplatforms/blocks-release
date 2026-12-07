@@ -20,7 +20,7 @@ const Deployment = () => {
 
   useEffect(() => {
     if (searchParams.get("refresh")) {
-      navigate(deploymentPath, { replace: true });
+      void navigate(deploymentPath, { replace: true });
     }
   }, [searchParams, navigate, deploymentPath]);
 

@@ -53,7 +53,7 @@ export const useSaveRepoSecrets = () => {
       secrets: RepoSecretMap;
     }) => repoSecretsService.save(repoId, secrets),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [REPO_SECRET_KEY] });
+      void queryClient.invalidateQueries({ queryKey: [REPO_SECRET_KEY] });
     },
   });
 };
@@ -72,7 +72,7 @@ const useRepoSecretLifecycle = (
     mutationKey: [REPO_SECRET_KEY, action],
     mutationFn,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [REPO_SECRET_KEY] });
+      void queryClient.invalidateQueries({ queryKey: [REPO_SECRET_KEY] });
     },
   });
 };

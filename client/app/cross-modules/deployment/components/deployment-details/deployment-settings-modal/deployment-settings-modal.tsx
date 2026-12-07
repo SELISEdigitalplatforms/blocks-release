@@ -157,7 +157,7 @@ const DeploymentSettingsModal = ({
         errorResponse.data?.repo === null &&
         errorResponse.isSuccess === false
       ) {
-        navigate(deploymentPath);
+        void navigate(deploymentPath);
       }
     }
   }, [isError, error, navigate, deploymentPath]);
@@ -247,7 +247,6 @@ const DeploymentSettingsModal = ({
     } else {
       const payload = {
         repoId: repoId,
-        customDomain: deploymentData.customDomain,
         lastDeploymentStatus: deploymentData.lastDeploymentStatus,
         hostingProviderId: deploymentData.providerId,
         regionId: deploymentData.regionId,

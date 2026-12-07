@@ -262,7 +262,13 @@ test.describe("Console & Project Overview", () => {
 
     await test.step("[Positive] Back to console returns to the project list", async () => {
       await page.getByRole("button", { name: "Back to console" }).click();
-      await expect(page.getByRole("heading", { name: "Your Blocks Projects" })).toBeVisible();
+      // Leaving the project ends the impersonation first; the guard shows
+      // "Returning to the console…" until that call returns. Wait for the guard
+      // to finish, then for the console list, within the suite's 30 s console bound.
+      await expect(page.getByText("Returning to the console…")).toBeHidden({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: "Your Blocks Projects" })).toBeVisible({
+        timeout: 30_000,
+      });
     });
   });
 });

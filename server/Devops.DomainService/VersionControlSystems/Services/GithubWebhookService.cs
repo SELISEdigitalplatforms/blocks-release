@@ -184,7 +184,7 @@ public class GithubWebhookService : IGithubWebhookService
     /// <summary>At most 1 webhook call and 1 repository read. The stored hook stays active on any failure, as on GitHub.</summary>
     private async Task<WebhookOutcome> TurnOffAsync(Repo repo, string token)
     {
-        var patched = await SendAsync(repo, HttpMethod.Patch, HookUrl(repo, repo.GithubWebhook!.Id), new { active = false }, token);
+        var patched = await SendAsync(repo, HttpMethod.Patch, HookUrl(repo, repo.GithubWebhook.Id), new { active = false }, token);
         if (patched.StatusCode == HttpStatusCode.OK)
             return await SaveActiveAsync(repo, false);
         if (patched.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
@@ -245,7 +245,7 @@ public class GithubWebhookService : IGithubWebhookService
 
     private async Task<WebhookOutcome> SaveActiveAsync(Repo repo, bool active)
     {
-        repo.GithubWebhook!.Active = active;
+        repo.GithubWebhook.Active = active;
         if (!await _repoRepository.UpdateRepoGithubWebhookActive(repo.ItemId, active))
             _logger.LogWarning("The webhook of repository {RepoName} changed on GitHub but could not be saved.", repo.RepoName);
         return WebhookOutcome.Success(repo.GithubWebhook);

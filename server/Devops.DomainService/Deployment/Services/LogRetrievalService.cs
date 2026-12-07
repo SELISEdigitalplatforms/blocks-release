@@ -25,7 +25,6 @@ public class LogRetrievalService
     private readonly INotificationService _notificationService;
     private readonly IDataGatewayDeploymentRepository _dataGatewayDeploymentRepository;
     private readonly ILogger<LogRetrievalService> _logger;
-    private readonly TimeProvider _time;
 
     /// <summary>How often the build poller reads the PipelineRun while clone, build and deploy are still open.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
@@ -52,6 +51,9 @@ public class LogRetrievalService
     /// <summary>How the poller waits between reads. Tests replace it so a 95-minute run takes no real time.</summary>
     internal Func<TimeSpan, Task> Delay { get; set; }
 
+    /// <summary>The clock the poller measures elapsed time with. Tests replace it together with <see cref="Delay"/>.</summary>
+    internal TimeProvider Time { get; set; } = TimeProvider.System;
+
     public LogRetrievalService(
                                 IBuildRepository buildRepository,
                                 IRepoRepository repoRepository,
@@ -59,8 +61,7 @@ public class LogRetrievalService
                                 IMessageClient messageClient,
                                 INotificationService notificationService,
                                 IDataGatewayDeploymentRepository dataGatewayDeploymentRepository,
-                                ILogger<LogRetrievalService> logger = null,
-                                TimeProvider? timeProvider = null
+                                ILogger<LogRetrievalService> logger = null
                                )
     {
         _buildRepository = buildRepository;
@@ -70,8 +71,7 @@ public class LogRetrievalService
         _notificationService = notificationService;
         _dataGatewayDeploymentRepository = dataGatewayDeploymentRepository;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<LogRetrievalService>.Instance;
-        _time = timeProvider ?? TimeProvider.System;
-        Delay = wait => Task.Delay(wait, _time);
+        Delay = wait => Task.Delay(wait, Time);
     }
 
     private async Task SendBuiltInAsync(string tenantId, string configurationName, IEnumerable<string?> userIds, IDictionary<string, object?> payload)
@@ -93,7 +93,7 @@ public class LogRetrievalService
         var namespaceName = CloudBuildConstants.NAMESPACE_NAME;
         var userId = build.CreatedBy;
         var tenantId = build.ProjectId;
-        var startedAt = _time.GetTimestamp();
+        var startedAt = Time.GetTimestamp();
         int readsAfterRunEnded = 0;
         int iteration = 0;
         bool runEnded = false;
@@ -102,11 +102,11 @@ public class LogRetrievalService
         Dictionary<string, TaskLogs> lastTaskLogs = new();
         await Delay(PollInterval);
 
-        while (_time.GetElapsedTime(startedAt) < MaxPollingDuration)
+        while (Time.GetElapsedTime(startedAt) < MaxPollingDuration)
         {
             var allTaskLogs = new Dictionary<string, TaskLogs>();
             iteration++;
-            Console.WriteLine($"Iteration {iteration} for pipeline {pipelineRunName} | Elapsed: {_time.GetElapsedTime(startedAt).TotalMinutes:F2} minutes");
+            Console.WriteLine($"Iteration {iteration} for pipeline {pipelineRunName} | Elapsed: {Time.GetElapsedTime(startedAt).TotalMinutes:F2} minutes");
             try
             {
                 pipeLineStatus = await _pipelineRunService.GetPipelineRunStatusAsync(pipelineRunName, namespaceName);
@@ -173,7 +173,7 @@ public class LogRetrievalService
             }
         }
 
-        var timedOut = !runEnded && _time.GetElapsedTime(startedAt) >= MaxPollingDuration;
+        var timedOut = !runEnded && Time.GetElapsedTime(startedAt) >= MaxPollingDuration;
         if (outcome is null)
         {
             // The run ended, the PipelineRun could not be read, or the poller ran out of time, before clone, build

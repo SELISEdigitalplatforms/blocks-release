@@ -258,7 +258,7 @@ export const useDeleteDeployment = () => {
     mutationFn: (repoId: string) => githubInfoService.deleteDeployment(repoId),
     onSuccess: (_data, repoId) => {
       // Refetch so the page reflects the cleared deployment rather than the stale live one.
-      queryClient.invalidateQueries({ queryKey: ["repo-details", repoId] });
+      void queryClient.invalidateQueries({ queryKey: ["repo-details", repoId] });
     },
     onError: (error) => {
       console.error("Delete deployment failed:", error);

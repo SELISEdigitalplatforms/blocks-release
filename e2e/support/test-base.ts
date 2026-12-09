@@ -1,5 +1,5 @@
-import { test as base, expect } from "@playwright/test"
-import { markReleaseTestFailed } from "./run-outcome"
+import { test as base, expect } from "@playwright/test";
+import { markReleaseTestFailed } from "./run-outcome";
 
 // Shared `test` for the whole suite. Specs import from here instead of
 // "@playwright/test" so the headed-mode pause applies everywhere.
@@ -13,39 +13,39 @@ import { markReleaseTestFailed } from "./run-outcome"
 //   E2E_PAUSE_MS=3000 npm test   force it on in headless too
 
 function pauseMs(isHeaded: boolean): number {
-  const configured = process.env.E2E_PAUSE_MS
+  const configured = process.env.E2E_PAUSE_MS;
 
   if (configured !== undefined && configured !== "") {
-    const parsed = Number(configured)
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0
+    const parsed = Number(configured);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   }
 
-  return isHeaded ? 10_000 : 0
+  return isHeaded ? 10_000 : 0;
 }
 
 export const test = base.extend<{ pauseAfterEachTest: void }>({
   pauseAfterEachTest: [
     async ({ page }, use, testInfo) => {
-      const isHeaded = testInfo.project.use.headless === false
-      const ms = pauseMs(isHeaded)
+      const isHeaded = testInfo.project.use.headless === false;
+      const ms = pauseMs(isHeaded);
 
-      if (ms > 0) testInfo.setTimeout(testInfo.timeout + ms)
+      if (ms > 0) testInfo.setTimeout(testInfo.timeout + ms);
 
-      await use()
+      await use();
 
       if (testInfo.project.name === "release") {
         if (testInfo.status !== "passed" && testInfo.status !== "skipped") {
-          markReleaseTestFailed()
+          markReleaseTestFailed();
         }
       }
 
       if (ms > 0 && !page.isClosed()) {
-        await page.waitForTimeout(ms)
+        await page.waitForTimeout(ms);
       }
     },
     { auto: true },
   ],
-})
+});
 
-export { expect }
-export type { Page } from "@playwright/test"
+export { expect };
+export type { Page } from "@playwright/test";

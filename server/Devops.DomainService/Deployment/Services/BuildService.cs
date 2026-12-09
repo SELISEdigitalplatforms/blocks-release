@@ -32,7 +32,7 @@ public class BuildService : IBuildService
     private readonly PipelineRunService _pipelineRunService;
     private readonly IDeploymentModeService _deploymentModeService;
     private readonly IVersionControlService _githubService;
-    private readonly IValidator<RepoDomainUpdateRequest> _repoDomainUpdateRequestValidator;
+    private readonly IRepoCustomDomainService _repoCustomDomains;
     private readonly IMessageClient _messageClient;
     private readonly IMonitorProvisioningService _monitorProvisioningService;
     private readonly INotificationService? _notificationService;
@@ -43,7 +43,7 @@ public class BuildService : IBuildService
                         IVersionControlService githubService,
                         PipelineRunService pipelineRunService,
                         IDeploymentModeService deploymentModeService,
-                        IValidator<RepoDomainUpdateRequest> repoDomainUpdateRequestValidator,
+                        IRepoCustomDomainService repoCustomDomains,
                         DeploymentFollowUps followUps)
     {
         _notificationService = followUps.Notifications;
@@ -51,7 +51,7 @@ public class BuildService : IBuildService
         _logger = logger;
         _buildRepository = repositories.Builds;
         _repoRepository = repositories.Repos;
-        _repoDomainUpdateRequestValidator = repoDomainUpdateRequestValidator;
+        _repoCustomDomains = repoCustomDomains;
         _githubService = githubService;
         _pipelineRunService = pipelineRunService;
         _deploymentModeService = deploymentModeService;
@@ -470,6 +470,8 @@ public class BuildService : IBuildService
             CreatedBy = blocksUserId,
             DefaultDeploymentUrl = repo.DefaultDeploymentUrl,
             CustomDeploymentUrl = repo.CustomDeploymentUrl,
+            // A snapshot of the domains this build deploys to; null when the repository has no list.
+            CustomDeploymentUrls = repo.CustomDeploymentUrls is { Count: > 0 } urls ? [.. urls] : null,
             IsCustomDomainOnly = repo.IsCustomDomainOnly,
             ProjectId = repo.ProjectId,
             ProjectName = repo.ProjectName,
@@ -617,80 +619,8 @@ public class BuildService : IBuildService
         }
         
     }
-    public async Task<BaseApiResponse> UpdateRepoDomain(RepoDomainUpdateRequest request)
-    {
-        try
-        {
-            if (string.IsNullOrWhiteSpace(BlocksContext.GetContext()?.TenantId))
-            {
-                return new BuildResponse
-                {
-                    IsSuccess = false,
-                    Message = "Tenant context not found.",
-                    StatusCode = HttpStatusCode.BadRequest
-                };
-            }
-
-            var validationResult = await _repoDomainUpdateRequestValidator.ValidateAsync(request);
-
-            if (!validationResult.IsValid)
-            {
-                return new BuildResponse
-                {
-                    IsSuccess = false,
-                    Errors = validationResult.Errors.ToDictionary(e => string.IsNullOrWhiteSpace(e.PropertyName) ? "validation_error" : e.PropertyName, e => e.ErrorMessage)
-                };
-            }
-
-            List<RepoCustomDomain> repoCustomDomains = new List<RepoCustomDomain>();
-
-            repoCustomDomains = await TransformToRepoCustomDomains(request);
-            // Rules on the repo's domain first, so a refused domain leaves no custom-domain record behind.
-            await _repoRepository.CheckRepoDomainsAsync(request);
-            var saveresult = await _repoRepository.UpsertRepoCustomDomainsAsync(repoCustomDomains);
-
-            var bulkUpdateResult = await _repoRepository.UpdateRepoDomain(request);
-            if (saveresult.IsAcknowledged && bulkUpdateResult.IsAcknowledged)
-            {
-                return new BuildResponse
-                {
-                    IsSuccess = true,
-                    Message = $"Modified: {bulkUpdateResult.ModifiedCount} repository custom domains",
-                    StatusCode = HttpStatusCode.OK
-                };
-            }
-            await NotifyCustomDomainFailedAsync();
-            return new BuildResponse
-            {
-                IsSuccess = false,
-                Message = "Something went wrong.",
-                StatusCode = HttpStatusCode.OK
-            };
-        }
-        catch (DataValidationException ex)
-        {
-            return RefusedByRule(ex);
-        }
-        catch (Exception ex)
-        {
-            await NotifyCustomDomainFailedAsync();
-            return new BuildResponse
-            {
-                IsSuccess = false,
-                Message = ex.Message,
-                StatusCode = HttpStatusCode.BadRequest
-            };
-        }
-    }
-
-    private Task NotifyCustomDomainFailedAsync()
-    {
-        var context = BlocksContext.GetContext();
-        return NotificationService.SafeSendAsync(_notificationService, _logger, context?.TenantId, CustomDomainFailedNotification,
-            new[] { context?.UserId },
-            NotificationService.BuildPayload(CustomDomainFailedNotification, "Custom domain update failed",
-                "Updating the custom domain of the deployment failed.", false, ("projectId", context?.TenantId)));
-    }
+    /// <summary>Saves the repositories' custom domains (<c>repo-update</c>); see <see cref="IRepoCustomDomainService.UpdateAsync"/>.</summary>
+    public Task<BaseApiResponse> UpdateRepoDomain(RepoDomainUpdateRequest request) => _repoCustomDomains.UpdateAsync(request);
 
     /// <summary>A save a validation rule refused: 400, with the rule's message per property.</summary>
     private static BuildResponse RefusedByRule(DataValidationException exception) => new()
@@ -700,49 +630,6 @@ public class BuildService : IBuildService
         IsSuccess = false,
         StatusCode = HttpStatusCode.BadRequest
     };
-
-    public async Task<List<RepoCustomDomain>> TransformToRepoCustomDomains(RepoDomainUpdateRequest request)
-    {
-        var result = new List<RepoCustomDomain>();
-
-        var projectId = BlocksContext.GetContext()?.TenantId;
-        if (request?.repoWithDomains == null || string.IsNullOrWhiteSpace(projectId))
-            return result;
-
-        var existingDomains = await _repoRepository.GetRepoCustomDomainsAsync(request.repoWithDomains, projectId);
-
-        foreach (var repo in request.repoWithDomains)
-        {
-            if (string.IsNullOrWhiteSpace(repo.RepoId) || string.IsNullOrWhiteSpace(repo.CustomDeploymentDomain))
-                continue;
-
-            var existing = existingDomains.FirstOrDefault(e =>
-                e.RepoId == repo.RepoId &&
-                e.ProjectId == projectId &&
-                e.ProjectEnv == request.ProjectEnv
-            );
-
-            if (existing != null)
-            {
-                existing.CustomDeploymentDomain = repo.CustomDeploymentDomain;
-                result.Add(existing);
-            }
-            else
-            {
-                var domainEntry = new RepoCustomDomain
-                {
-                    ItemId = Guid.NewGuid().ToString(),
-                    ProjectId = projectId,
-                    ProjectEnv = request.ProjectEnv,
-                    RepoId = repo.RepoId,
-                    RepoUrl = repo.RepoUrl,
-                    CustomDeploymentDomain = repo.CustomDeploymentDomain
-                };
-                result.Add(domainEntry);
-            }
-        }
-        return result;
-    }
 
     private async Task<bool> RepositoryUpdateForBuild(
         Repo repo, BuildRequest request, string tenantId, string paramNamespace = null)

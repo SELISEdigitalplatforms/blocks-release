@@ -1,4 +1,8 @@
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Blocks.Genesis.Entities.Release;
+using Devops.DomainService.Deployment.Entities;
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Devops.DomainService.AnalyticsTool.Services.Sca;
@@ -11,12 +15,15 @@ using Devops.DomainService.Shared.Entities;
 using Devops.DomainService.Shared.Interfaces;
 using Devops.DomainService.TestingTools;
 using Devops.DomainService.VersionControlSystems.Interfaces;
+using Devops.DomainService.Validators;
 using FluentValidation;
+using Devops.DomainService.Shared.Models;
 using k8s;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
+using XUnitTest.TestDoubles;
 
 namespace XUnitTest.Devops.Deployment
 {
@@ -42,7 +49,8 @@ namespace XUnitTest.Devops.Deployment
         public Mock<IDataGatewayDeploymentRepository> DataGatewayRepo { get; } = new();
         public Mock<ITenantLookupRepository> TenantLookup { get; } = new();
         public Mock<IDbContextProvider> DbProvider { get; } = new();
-        public Mock<IValidator<RepoDomainUpdateRequest>> DomainValidator { get; } = new();
+        /// <summary>The logger of <see cref="CustomDomainService"/>, so tests can assert what a failed save logged.</summary>
+        internal ListLogger<RepoCustomDomainService> CustomDomainLogger { get; } = new();
         public Mock<IValidator<BuildRequest>> BuildValidator { get; } = new();
         public Mock<IServiceScopeFactory> ScopeFactory { get; } = new();
         public Mock<IKubernetes> Kubernetes { get; } = new();
@@ -58,7 +66,10 @@ namespace XUnitTest.Devops.Deployment
                 .AddInMemoryCollection(new Dictionary<string, string>
                 {
                     ["RootTenantId"] = "root",
-                    ["ScaToolsApiBaseUri"] = "https://sca.example.com"
+                    ["ScaToolsApiBaseUri"] = "https://sca.example.com",
+                    // The spec's example blocked list (§7).
+                    ["BlockedCustomDeploymentDomain:0"] = "slsblx.com",
+                    ["BlockedCustomDeploymentDomain:1"] = "seliseblocks.com"
                 })
                 .Build();
 
@@ -99,7 +110,40 @@ namespace XUnitTest.Devops.Deployment
             new(new Mock<ILogger<BuildService>>().Object,
                 new BuildAndRepoRepositories(BuildRepo.Object, RepoRepo.Object), Vcs.Object,
                 PipelineRunService(), DeploymentModeService(),
-                DomainValidator.Object, new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object));
+                CustomDomainsOverride ?? CustomDomainService(), new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object));
+
+        /// <summary>
+        /// The real repo-update service over the mocks: the real request validator over <see cref="Config"/>,
+        /// <see cref="RepoRepo"/>, <see cref="TenantLookup"/> and <see cref="Notification"/>.
+        /// </summary>
+        /// <summary>When set, <see cref="BuildService"/> gets this instead of the real <see cref="CustomDomainService"/>.</summary>
+        public IRepoCustomDomainService CustomDomainsOverride { get; set; }
+
+        public RepoCustomDomainService CustomDomainService() =>
+            new(new RepoDomainUpdateValidator(Config), RepoRepo.Object, TenantLookup.Object, CustomDomainLogger, Notification.Object);
+
+        /// <summary>
+        /// Arranges a repo-update that passes every check: <paramref name="repo"/> is found in
+        /// <paramref name="tenantId"/> and editable, the project's verified domains are <paramref name="verified"/>,
+        /// no reservation exists unless <paramref name="rows"/> says so, and every write succeeds (matched 1,
+        /// modified 1). Tests override single setups afterwards.
+        /// </summary>
+        public void ArrangeCustomDomainSave(string tenantId, Repo repo, IEnumerable<string> verified = null, List<RepoCustomDomain> rows = null)
+        {
+            RepoRepo.Setup(r => r.GetRepo(repo.ItemId, tenantId)).ReturnsAsync(repo);
+            RepoRepo.Setup(r => r.CanEditRepoAsync(repo.ItemId)).ReturnsAsync(true);
+            var project = new Tenant { DbConnectionString = null!, JwtTokenParameters = null!, TenantId = tenantId, Applications = [] };
+            foreach (var domain in verified ?? [])
+                project.Applications.Add(new() { Domain = domain, IsDomainVerified = true });
+            TenantLookup.Setup(t => t.GetProjectAsync(tenantId)).ReturnsAsync(project);
+            RepoRepo.Setup(r => r.FindRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()))
+                .ReturnsAsync(() => rows ?? []);
+            RepoRepo.Setup(r => r.CheckRepoCustomDomainAsync(It.IsAny<string>())).Returns(Task.CompletedTask);
+            RepoRepo.Setup(r => r.InsertRepoCustomDomainsAsync(It.IsAny<IReadOnlyCollection<RepoCustomDomain>>())).Returns(Task.CompletedTask);
+            RepoRepo.Setup(r => r.UpdateRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+                .ReturnsAsync(new BulkOperationSummary { RequestedCount = 1, MatchedCount = 1, ModifiedCount = 1, IsAcknowledged = true });
+            RepoRepo.Setup(r => r.DeleteRepoCustomDomainsAsync(It.IsAny<IReadOnlyCollection<string>>())).Returns(Task.CompletedTask);
+        }
 
         public Mock<ISecretService> SecretService { get; } = new();
 

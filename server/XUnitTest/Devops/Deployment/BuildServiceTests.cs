@@ -1,11 +1,14 @@
 using Blocks.Genesis.Entities.Release;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
 using Devops.DomainService.Deployment.Entities;
+using Devops.DomainService.Deployment.Interfaces;
+using Devops.DomainService.Shared.Entities;
 using Devops.DomainService.Deployment.Models.Dtos;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Models.Response;
@@ -183,7 +186,22 @@ namespace XUnitTest.Devops.Deployment
             result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
-        // ---- UpdateRepoDomain ----
+        // ---- UpdateRepoDomain (repo-update) ----
+
+        [Fact]
+        public async Task UpdateRepoDomain_DelegatesToTheCustomDomainService()
+        {
+            var request = new RepoDomainUpdateRequest { ProjectEnv = "prod" };
+            var expected = new BaseApiResponse { IsSuccess = true, StatusCode = HttpStatusCode.OK, Message = "from the service" };
+            var domains = new Mock<IRepoCustomDomainService>(MockBehavior.Strict);
+            domains.Setup(d => d.UpdateAsync(request)).ReturnsAsync(expected);
+            _f.CustomDomainsOverride = domains.Object;
+
+            var result = await _f.BuildService().UpdateRepoDomain(request);
+
+            result.Should().BeSameAs(expected);
+            domains.Verify(d => d.UpdateAsync(request), Times.Once);
+        }
 
         [Fact]
         public async Task UpdateRepoDomain_NoContext_ReturnsBadRequest()
@@ -191,95 +209,58 @@ namespace XUnitTest.Devops.Deployment
             var result = await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest());
             result.IsSuccess.Should().BeFalse();
             result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            result.Message.Should().Be("Tenant context not found.");
         }
 
         [Fact]
-        public async Task UpdateRepoDomain_Invalid_ReturnsErrors()
+        public async Task UpdateRepoDomain_Invalid_ReturnsErrorsWithA400_NotStatusCode0()
         {
             SetContext();
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("ProjectEnv", "required") }));
-            var result = await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest());
-            result.Errors.Should().ContainKey("ProjectEnv");
+            var result = await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest { repoWithDomains = new List<RepoWithDomain>() });
+            result.IsSuccess.Should().BeFalse();
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            result.Message.Should().Be("Custom domains not saved.");
+            result.Errors.Should().ContainKey("repoWithDomains").WhoseValue.Should().Be("Repo domain list is required.");
         }
 
+        // H1, H13 through the real service: stored as https://host in order, success message.
         [Fact]
         public async Task UpdateRepoDomain_Success_ReturnsOk()
         {
             SetContext();
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-              .ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true, ModifiedCount = 1 });
+            _f.ArrangeCustomDomainSave("tenant-b", new Repo { ItemId = "r1", ProjectId = "tenant-b" }, ["https://d.com", "https://e.com"]);
 
             var request = new RepoDomainUpdateRequest
             {
                 ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomain = "d.com" } }
+                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomains = ["D.com", "https://e.com/"] } }
             };
             var result = await _f.BuildService().UpdateRepoDomain(request);
 
             result.IsSuccess.Should().BeTrue();
             result.StatusCode.Should().Be(HttpStatusCode.OK);
+            result.Message.Should().Be("Modified: 1 repository custom domains");
+            _f.RepoRepo.Verify(r => r.UpdateRepoCustomDomainsAsync("r1",
+                It.Is<IReadOnlyList<string>>(l => l.SequenceEqual(new[] { "https://d.com", "https://e.com" }))), Times.Once);
         }
 
+        // C11: not acknowledged is a failure, never a 200.
         [Fact]
         public async Task UpdateRepoDomain_NotAcknowledged_ReturnsSomethingWrong()
         {
             SetContext();
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-              .ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
+            _f.ArrangeCustomDomainSave("tenant-b", new Repo { ItemId = "r1", ProjectId = "tenant-b" }, ["https://d.com"]);
+            _f.RepoRepo.Setup(r => r.UpdateRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+                .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
 
             var result = await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest
             {
                 ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain>()
+                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomain = "d.com" } }
             });
+            result.IsSuccess.Should().BeFalse();
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
             result.Message.Should().Be("Something went wrong.");
-        }
-
-        // ---- TransformToRepoCustomDomains ----
-
-        [Fact]
-        public async Task TransformToRepoCustomDomains_NoContext_ReturnsEmpty()
-        {
-            var result = await _f.BuildService().TransformToRepoCustomDomains(new RepoDomainUpdateRequest
-            {
-                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r" } }
-            });
-            result.Should().BeEmpty();
-        }
-
-        [Fact]
-        public async Task TransformToRepoCustomDomains_NewAndExisting_Merges()
-        {
-            SetContext("tenant-b");
-            var existing = new RepoCustomDomain { RepoId = "r1", ProjectId = "tenant-b", ProjectEnv = "prod", CustomDeploymentDomain = "old" };
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-              .ReturnsAsync(new List<RepoCustomDomain> { existing });
-
-            var request = new RepoDomainUpdateRequest
-            {
-                ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain>
-                {
-                    new() { RepoId = "r1", CustomDeploymentDomain = "new" },
-                    new() { RepoId = "r2", CustomDeploymentDomain = "d2" },
-                    new() { RepoId = "", CustomDeploymentDomain = "skip" }
-                }
-            };
-            var result = await _f.BuildService().TransformToRepoCustomDomains(request);
-            result.Should().HaveCount(2);
         }
 
         // ---- HandleWebhookEventAsync ----
@@ -344,6 +325,40 @@ namespace XUnitTest.Devops.Deployment
             saved.IsCustomDomainOnly.Should().BeTrue();
             saved.ProjectId.Should().Be("proj-1");
             saved.ProjectName.Should().Be("Demo");
+        }
+
+        // H9, example 18: the build keeps a copy of the repository's list.
+        [Fact]
+        public async Task SaveBuild_CopiesTheCustomDomainList()
+        {
+            Build saved = null;
+            _f.BuildRepo.Setup(b => b.SaveBuild(It.IsAny<Build>()))
+                .Callback<Build>(b => saved = b)
+                .Returns(Task.CompletedTask);
+            var urls = new List<string> { "https://app.selise.club", "https://app.townsquare11.com" };
+            var repo = new Repo { ItemId = "repo-1", CustomDeploymentUrl = urls[0], CustomDeploymentUrls = urls };
+
+            await _f.BuildService().SaveBuild(repo, new BuildRequest { branch = "main" }, "i", "u", "p");
+
+            saved.CustomDeploymentUrls.Should().Equal("https://app.selise.club", "https://app.townsquare11.com");
+            saved.CustomDeploymentUrls.Should().NotBeSameAs(urls, "the build keeps a snapshot, not the repository's list");
+            saved.CustomDeploymentUrl.Should().Be("https://app.selise.club");
+        }
+
+        [Fact]
+        public async Task SaveBuild_WithoutAList_StoresNull()
+        {
+            var saved = new List<Build>();
+            _f.BuildRepo.Setup(b => b.SaveBuild(It.IsAny<Build>()))
+                .Callback<Build>(saved.Add)
+                .Returns(Task.CompletedTask);
+            var svc = _f.BuildService();
+
+            await svc.SaveBuild(new Repo { ItemId = "r", CustomDeploymentUrl = "https://legacy.example.com" }, new BuildRequest { branch = "main" }, "i", "u", "p");
+            await svc.SaveBuild(new Repo { ItemId = "r", CustomDeploymentUrls = [] }, new BuildRequest { branch = "main" }, "i", "u", "p");
+
+            saved.Should().OnlyContain(b => b.CustomDeploymentUrls == null);
+            saved[0].CustomDeploymentUrl.Should().Be("https://legacy.example.com");
         }
 
         [Fact]
@@ -782,6 +797,50 @@ namespace XUnitTest.Devops.Deployment
             _f.BuildRepo.Setup(b => b.SaveBuild(It.IsAny<Build>(), It.IsAny<string>())).Returns(Task.CompletedTask);
             _f.RepoRepo.Setup(r => r.UpdateRepo(It.IsAny<Repo>(), It.IsAny<string>())).ReturnsAsync(true);
             _f.RepoRepo.Setup(r => r.UpdateRepo(It.IsAny<RepoUpdateRequest>(), It.IsAny<string>())).ReturnsAsync(true);
+        }
+
+        // C19 / P3, H6, H9: a deploy of a repository with several custom domains reads the repository once, makes no
+        // custom-domain or tenant read, hands every host to Tekton and snapshots the list on the build.
+        [Fact]
+        public async Task RunBuild_WithSeveralCustomDomains_ReadsTheRepositoryOnce()
+        {
+            var repo = ArrangeRepo("Manual");
+            repo.DefaultDeploymentUrl = "https://r1.p.slsblx.com";
+            repo.CustomDeploymentUrl = "https://app.selise.club";
+            repo.CustomDeploymentUrls = ["https://app.selise.club", "https://app.townsquare11.com"];
+            ArrangePipelineStarts();
+            object submitted = null;
+            _f.CustomObjects
+                .Setup(c => c.CreateNamespacedCustomObjectWithHttpMessagesAsync(
+                    It.IsAny<object>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<bool?>(),
+                    It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<string>>>(),
+                    It.IsAny<CancellationToken>()))
+                .Callback((object body, string _, string _, string _, string _, string _, string _, string _, bool? _,
+                           IReadOnlyDictionary<string, IReadOnlyList<string>> _, CancellationToken _) => submitted = body)
+                .ReturnsAsync(new k8s.Autorest.HttpOperationResponse<object>
+                {
+                    Body = new Dictionary<string, object> { ["metadata"] = "created" },
+                    Request = new System.Net.Http.HttpRequestMessage(),
+                    Response = new System.Net.Http.HttpResponseMessage(),
+                });
+            Build saved = null;
+            _f.BuildRepo.Setup(b => b.SaveBuild(It.IsAny<Build>(), It.IsAny<string>()))
+                .Callback<Build, string>((b, _) => saved = b).Returns(Task.CompletedTask);
+
+            var result = await _f.BuildService().RunBuild(new RepoBuildRequest { RepoId = "repo-1" });
+
+            result.IsSuccess.Should().BeTrue(result.Message);
+            var parameters = (((IDictionary<string, object>)submitted)["spec"] as IDictionary<object, object>)["params"] as IList<object>;
+            parameters.OfType<IDictionary<object, object>>().Single(p => p["name"]?.ToString() == "domains")["value"]?.ToString()
+                .Should().Be("r1.p.slsblx.com,app.selise.club,app.townsquare11.com");
+            saved.CustomDeploymentUrls.Should().Equal("https://app.selise.club", "https://app.townsquare11.com");
+            _f.RepoRepo.Verify(r => r.GetRepo(It.IsAny<string>()), Times.Once);
+            _f.RepoRepo.Verify(r => r.GetRepo(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _f.RepoRepo.Verify(r => r.FindRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<IReadOnlyCollection<string>>()), Times.Never);
+            _f.RepoRepo.Verify(r => r.FindRepoCustomDomainsByHostAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+            _f.TenantLookup.VerifyNoOtherCalls();
         }
 
         private void VerifyNothingStarted()

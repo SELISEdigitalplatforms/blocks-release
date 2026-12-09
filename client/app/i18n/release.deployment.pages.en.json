@@ -9,7 +9,7 @@
   "REPO_DETAILS.CONFIGURE": "Configure",
   "REPO_DETAILS.CONFIRM_DEPLOYMENT_QUESTION": "Are you sure you want to manually deploy this repository?",
   "REPO_DETAILS.CONFIRM_DEPLOYMENT_TITLE": "Confirm Deployment",
-  "REPO_DETAILS.CUSTOM_DEPLOYMENT_URL": "Custom Deployment URL",
+  "REPO_DETAILS.CUSTOM_DEPLOYMENT_URL": "Custom Deployment URLs",
   "REPO_DETAILS.DELETE_FAILED": "Failed to delete the deployment. Please try again.",
   "REPO_DETAILS.DELETION_FAILED_TITLE": "Deletion Failed",
   "REPO_DETAILS.DELETION_STARTED_DESCRIPTION": "The deployment is being removed. This can take up to a minute.",

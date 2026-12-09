@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using Devops.DomainService.Deployment.Models;
 using Devops.DomainService.Shared.Services;
 using Devops.DomainService.Shared.Utilities;
 using YamlDotNet.Serialization;
@@ -132,17 +133,26 @@ public class PipelineRunSettings
     }
 
     /// <summary>
-    /// The hosts the app is served on: the default domain, plus the custom one when set. With
-    /// <paramref name="customDomainOnly"/> the custom domain is used alone - but only while one is set,
-    /// so the run is never left with no host.
+    /// The hosts the app is served on, for a repository with one custom domain at most (or none).
+    /// <see cref="setDomain(string, IEnumerable{string}, bool)"/> describes the result.
     /// </summary>
-    public PipelineRunSettings setDomain(string defaultDomain, string customDomain, bool customDomainOnly = false)
+    public PipelineRunSettings setDomain(string defaultDomain, string customDomain, bool customDomainOnly = false) =>
+        setDomain(defaultDomain, string.IsNullOrWhiteSpace(customDomain) ? [] : [customDomain], customDomainOnly);
+
+    /// <summary>
+    /// The hosts the app is served on: the default domain followed by every custom domain, as hosts (scheme, case,
+    /// trailing slash and dot removed) without repeats, in list order. With <paramref name="customDomainOnly"/> the
+    /// custom domains are used alone - but only while there is one, so the run is never left with no host.
+    /// Tekton turns each comma-separated host into an Ingress rule.
+    /// </summary>
+    public PipelineRunSettings setDomain(string defaultDomain, IEnumerable<string>? customDomains, bool customDomainOnly = false)
     {
-        defaultDomain = Regex.Replace(defaultDomain, @"^https?://", "", RegexOptions.IgnoreCase, RegexTimeout).ToLower();
-        customDomain = string.IsNullOrWhiteSpace(customDomain) ? null : Regex.Replace(customDomain, @"^https?://", "", RegexOptions.IgnoreCase, RegexTimeout).ToLower();
-        domains = customDomainOnly && customDomain != null
-            ? customDomain
-            : string.Join(",", new[] { defaultDomain, customDomain }.Where(domain => !string.IsNullOrWhiteSpace(domain)));
+        // Only valid hosts reach the Ingress: an old stored value with a comma, port or path is left out.
+        var customHosts = CustomDomainHost.Hosts(customDomains ?? []).Where(CustomDomainHost.IsValid).ToList();
+        var hosts = customDomainOnly && customHosts.Count > 0
+            ? customHosts
+            : CustomDomainHost.Hosts([defaultDomain, .. customHosts]);
+        domains = string.Join(",", hosts);
         return this;
     }
 

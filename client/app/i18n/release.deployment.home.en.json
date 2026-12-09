@@ -21,7 +21,7 @@
   "REPOSITORY_ACCESS_MODAL.SECONDS_AGO": "{{seconds}}s ago",
   "REPOSITORY_ACCESS_MODAL.STILL_DENIED": "Authorization still denied. Please grant access in Blocks OS before retrying.",
   "REPOSITORY_ACCESS_MODAL.TITLE": "Repository access denied",
-  "REPO_CARDS.CUSTOM_DEPLOYMENT_URL": "Custom Deployment URL",
+  "REPO_CARDS.CUSTOM_DEPLOYMENT_URL": "Custom Deployment URLs",
   "REPO_CARDS.DEPLOYMENT_STATUS": "Deployment Status",
   "REPO_CARDS.DEPLOYMENT_TYPE": "Deployment Type",
   "REPO_CARDS.DEPLOYS_FOR": "Deploys for {{name}}",

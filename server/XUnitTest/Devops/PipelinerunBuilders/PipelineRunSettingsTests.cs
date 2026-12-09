@@ -169,6 +169,63 @@ namespace XUnitTest.Devops.PipelinerunBuilders
             GetParamValue(result, "domains").Should().Be("only.com");
         }
 
+        private static string Domains(string defaultDomain, IEnumerable<string> customDomains, bool customDomainOnly = false) =>
+            GetParamValue(new PipelineRunSettings(BuildRoot()).setDomain(defaultDomain, customDomains, customDomainOnly).build(), "domains")?.ToString();
+
+        // H6, example 2: the default host, then every custom host in list order.
+        [Fact]
+        public void SetDomain_SeveralCustomDomains_DefaultThenEachInOrder() =>
+            Domains("https://r1.p.slsblx.com", new[] { "https://app.selise.club", "https://app.townsquare11.com" })
+                .Should().Be("r1.p.slsblx.com,app.selise.club,app.townsquare11.com");
+
+        // H7, example 3.
+        [Fact]
+        public void SetDomain_SeveralCustomDomains_CustomOnly_UsesThemAlone() =>
+            Domains("https://r1.p.slsblx.com", new[] { "https://app.selise.club", "https://app.townsquare11.com" }, customDomainOnly: true)
+                .Should().Be("app.selise.club,app.townsquare11.com");
+
+        [Fact]
+        public void SetDomain_NormalizesSchemeCaseTrailingSlashAndDot() =>
+            Domains("HTTPS://R1.P.slsblx.com/", new[] { "http://APP.Selise.Club.", " https://app.townsquare11.com/ " })
+                .Should().Be("r1.p.slsblx.com,app.selise.club,app.townsquare11.com");
+
+        [Fact]
+        public void SetDomain_RemovesRepeats_IncludingACustomHostEqualToTheDefault() =>
+            Domains("https://r1.p.slsblx.com", new[] { "R1.p.slsblx.com", "https://a.example.com", "a.example.com/", "https://b.example.com" })
+                .Should().Be("r1.p.slsblx.com,a.example.com,b.example.com");
+
+        [Fact]
+        public void SetDomain_CustomOnly_RemovesRepeats() =>
+            Domains("https://r1.p.slsblx.com", new[] { "https://a.example.com", "A.example.com." }, customDomainOnly: true)
+                .Should().Be("a.example.com");
+
+        // Example 6 and C15: no custom domain left, the default host serves the app even with the flag on.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SetDomain_NoCustomDomains_KeepsTheDefault(bool customDomainOnly)
+        {
+            Domains("https://r1.p.slsblx.com", new string[0], customDomainOnly).Should().Be("r1.p.slsblx.com");
+            Domains("https://r1.p.slsblx.com", null, customDomainOnly).Should().Be("r1.p.slsblx.com");
+            Domains("https://r1.p.slsblx.com", new[] { " ", "" }, customDomainOnly).Should().Be("r1.p.slsblx.com");
+        }
+
+        // C2 at deploy: an old stored value that is not a host (comma, port, path) never becomes an Ingress host.
+        [Fact]
+        public void SetDomain_LeavesOutStoredValuesThatAreNotHosts() =>
+            Domains("https://r1.p.slsblx.com", new[] { "a.example.com,b.example.com", "c.example.com:8080", "https://d.example.com", "e.example.com/x" }, customDomainOnly: false)
+                .Should().Be("r1.p.slsblx.com,d.example.com");
+
+        // H8 through the list overload: a one-entry list behaves exactly like the single-field call.
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void SetDomain_OneEntryList_MatchesTheSingleFieldOverload(bool customDomainOnly)
+        {
+            var single = GetParamValue(new PipelineRunSettings(BuildRoot()).setDomain("https://Default.com", "http://Custom.com", customDomainOnly).build(), "domains")?.ToString();
+            Domains("https://Default.com", new[] { "http://Custom.com" }, customDomainOnly).Should().Be(single);
+        }
+
         [Fact]
         public void SetParamNamespace_UsesRepoLastSegmentAndSetsSonarKey()
         {

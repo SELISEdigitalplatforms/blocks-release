@@ -347,7 +347,7 @@ describe("DeploymentSettingsModal", () => {
       <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
     );
     expect(
-      screen.getByRole("radio", { name: "Default and custom domain" }),
+      screen.getByRole("radio", { name: "Default and custom domains" }),
     ).toBeChecked();
 
     fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
@@ -361,11 +361,36 @@ describe("DeploymentSettingsModal", () => {
     renderWithProviders(
       <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
     );
-    fireEvent.click(screen.getByRole("radio", { name: "Custom domain only" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom domains only" }));
     fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
     expect(updateMutate).toHaveBeenCalledWith(
       expect.objectContaining({ isCustomDomainOnly: true }),
     );
+  });
+
+  it("offers the plural domain choices for a repository with several custom domains (C18)", () => {
+    withRepo({
+      customDeploymentUrl: "https://a.example.com",
+      customDeploymentUrls: ["https://a.example.com", "https://b.example.com"],
+    });
+    renderWithProviders(
+      <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
+    );
+    // C18: the labels come from the English keys DEPLOYMENT_SETTINGS_MODAL.DOMAIN_BOTH / DOMAIN_CUSTOM.
+    expect(
+      screen.getByRole("radio", { name: "Default and custom domains" }),
+    ).toBeChecked();
+    expect(
+      screen.getByRole("radio", { name: "Custom domains only" }),
+    ).not.toBeChecked();
+  });
+
+  it("offers the domain choice when only the list holds a custom domain", () => {
+    withRepo({ customDeploymentUrl: null, customDeploymentUrls: ["https://only.example.com"] });
+    renderWithProviders(
+      <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
+    );
+    expect(screen.getByRole("radiogroup", { name: "Domains" })).toBeInTheDocument();
   });
 
   it("prefills the stored choice and lets the user switch back to both domains", () => {
@@ -373,10 +398,10 @@ describe("DeploymentSettingsModal", () => {
     renderWithProviders(
       <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
     );
-    expect(screen.getByRole("radio", { name: "Custom domain only" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Custom domains only" })).toBeChecked();
 
     fireEvent.click(
-      screen.getByRole("radio", { name: "Default and custom domain" }),
+      screen.getByRole("radio", { name: "Default and custom domains" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
     expect(updateMutate).toHaveBeenCalledWith(

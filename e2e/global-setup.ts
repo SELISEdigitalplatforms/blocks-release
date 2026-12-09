@@ -23,7 +23,12 @@ export default function globalSetup() {
   if (!baseURL) return; // playwright.config.ts already throws when unset
 
   const indexHtml = path.resolve(__dirname, "../server/Api/wwwroot/index.html");
-  if (!fs.existsSync(indexHtml)) {
+  // One file handle for the read and the write, so the file checked is the file written (no check-then-use race).
+  let fd: number;
+  try {
+    fd = fs.openSync(indexHtml, "r+");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     console.warn(
       `[e2e] index.html not found at ${indexHtml} — skipping BLOCKS_RELEASE_BASE_URL patch. ` +
         `Expected when testing a remote host; build the FE first (run.sh -a) for a local run.`,
@@ -31,14 +36,19 @@ export default function globalSetup() {
     return;
   }
 
-  const original = fs.readFileSync(indexHtml, "utf8");
-  const patched = original.replace(/(BLOCKS_RELEASE_BASE_URL:\s*")([^"]*)(")/g, `$1${baseURL}$3`);
+  try {
+    const original = fs.readFileSync(fd, "utf8");
+    const patched = original.replace(/(BLOCKS_RELEASE_BASE_URL:\s*")([^"]*)(")/g, `$1${baseURL}$3`);
 
-  if (patched === original) {
-    console.log(`[e2e] BLOCKS_RELEASE_BASE_URL already "${baseURL}" — no patch needed.`);
-    return;
+    if (patched === original) {
+      console.log(`[e2e] BLOCKS_RELEASE_BASE_URL already "${baseURL}" — no patch needed.`);
+      return;
+    }
+
+    fs.ftruncateSync(fd, 0);
+    fs.writeSync(fd, patched, 0, "utf8");
+  } finally {
+    fs.closeSync(fd);
   }
-
-  fs.writeFileSync(indexHtml, patched);
   console.log(`[e2e] Patched BLOCKS_RELEASE_BASE_URL -> "${baseURL}" in served index.html.`);
 }

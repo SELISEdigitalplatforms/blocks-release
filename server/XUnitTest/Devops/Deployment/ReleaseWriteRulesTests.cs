@@ -201,7 +201,7 @@ public class ReleaseWriteRulesTests : IDisposable
     }
 
     [Fact]
-    public async Task ARefusedDomain_StopsTheWholeBatch_BeforeAnythingIsWritten()
+    public async Task ARefusedDomain_ThrowsFromTheRuleCheck_BeforeAnythingIsWritten()
     {
         var access = new Mock<IReleaseDataAccess>();
         access.Setup(a => a.EditFilterAsync(ReleaseSchemas.Repo, It.IsAny<FilterDefinition<Repo>>(), It.IsAny<string>(), null))
@@ -215,12 +215,10 @@ public class ReleaseWriteRulesTests : IDisposable
         var repository = new RepoRepository(provider.Object, Mock.Of<Microsoft.Extensions.Configuration.IConfiguration>(),
             NullLogger<RepoRepository>.Instance, Mock.Of<IBlocksSecret>(), access.Object);
 
-        var act = () => repository.UpdateRepoDomain(new global::Devops.DomainService.Deployment.Models.Request.RepoDomainUpdateRequest
-        {
-            repoWithDomains = [new() { RepoId = "r1", CustomDeploymentDomain = "web.other.com" }],
-        });
+        var act = () => repository.CheckRepoCustomDomainAsync("https://web.other.com");
 
         await act.Should().ThrowAsync<DataValidationException>();
+        access.Verify(a => a.CheckUpdateAsync(ReleaseSchemas.Repo, It.IsAny<UpdateDefinition<Repo>>(), "RepoRepository.UpdateRepoCustomDomains", null), Times.Once);
     }
 
     private static RepoRepository RepositoryOver(IMongoCollection<Repo> collection, IReleaseDataAccess access)
@@ -288,11 +286,8 @@ public class ReleaseWriteRulesTests : IDisposable
     public async Task ARefusedDomain_ReturnsItsMessagePerField()
     {
         var factory = new DeploymentServiceFactory();
-        factory.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new ValidationResult());
-        factory.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-            .ReturnsAsync([]);
-        factory.RepoRepo.Setup(r => r.CheckRepoDomainsAsync(It.IsAny<RepoDomainUpdateRequest>()))
+        factory.ArrangeCustomDomainSave("t1", new Repo { ItemId = "r1", ProjectId = "t1" }, ["https://web.other.com"]);
+        factory.RepoRepo.Setup(r => r.CheckRepoCustomDomainAsync("https://web.other.com"))
             .ThrowsAsync(new DataValidationException(Failed("CustomDeploymentUrl", "CustomDeploymentUrl must end with .example.com")));
 
         var response = await factory.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest
@@ -302,8 +297,11 @@ public class ReleaseWriteRulesTests : IDisposable
 
         response.IsSuccess.Should().BeFalse();
         response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        response.Errors.Should().ContainKey("CustomDeploymentUrl").WhoseValue.Should().Be("CustomDeploymentUrl must end with .example.com");
-        factory.RepoRepo.Verify(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()), Times.Never);
+        // D6: keyed by the host, with the rule's own message; nothing reserved or written.
+        response.Message.Should().Be("Custom domains not saved.");
+        response.Errors.Should().ContainKey("web.other.com").WhoseValue.Should().Be("CustomDeploymentUrl must end with .example.com");
+        factory.RepoRepo.Verify(r => r.InsertRepoCustomDomainsAsync(It.IsAny<IReadOnlyCollection<RepoCustomDomain>>()), Times.Never);
+        factory.RepoRepo.Verify(r => r.UpdateRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()), Times.Never);
     }
 
     [Fact]

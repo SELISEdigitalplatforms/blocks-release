@@ -27,7 +27,6 @@ namespace XUnitTest.Devops.Deployment
     {
         private readonly Mock<IBuildRepository> _buildRepo = new();
         private readonly Mock<IRepoRepository> _repoRepo = new();
-        private readonly Mock<IValidator<RepoDomainUpdateRequest>> _validator = new();
 
         public VcsRepositoryServiceTests()
         {
@@ -40,7 +39,7 @@ namespace XUnitTest.Devops.Deployment
         public void Dispose() => BlocksContext.ClearContext();
 
         private VcsRepositoryService CreateService() =>
-            new(new Mock<ILogger<VcsRepositoryService>>().Object, _buildRepo.Object, _repoRepo.Object, _validator.Object);
+            new(new Mock<ILogger<VcsRepositoryService>>().Object, _buildRepo.Object, _repoRepo.Object);
 
         // ---- GetBuildWithRepo ----
 
@@ -120,105 +119,22 @@ namespace XUnitTest.Devops.Deployment
             result.Message.Should().Contain("Failed to update repository");
         }
 
-        // ---- UpdateRepoDomain ----
-
-        [Fact]
-        public async Task UpdateRepoDomain_InvalidRequest_ReturnsErrors()
+        // C21: the dead repo-update copy is gone; the real one lives in RepoCustomDomainService.
+        [Theory]
+        [InlineData("UpdateRepoDomain")]
+        [InlineData("TransformToRepoCustomDomains")]
+        public void TheCustomDomainCopy_IsRemoved(string member)
         {
-            _validator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-                      .ReturnsAsync(new ValidationResult(new[] { new ValidationFailure("ProjectEnv", "required") }));
-            var result = await CreateService().UpdateRepoDomain(new RepoDomainUpdateRequest());
-            result.IsSuccess.Should().BeFalse();
-            result.Errors.Should().ContainKey("ProjectEnv");
+            typeof(VcsRepositoryService).GetMethods(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static
+                    | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic)
+                .Should().NotContain(m => m.Name == member);
         }
 
         [Fact]
-        public async Task UpdateRepoDomain_Success_ReturnsOk()
+        public void TheConstructor_TakesNoDomainValidator()
         {
-            _validator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-                      .ReturnsAsync(new ValidationResult());
-            _repoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-                     .ReturnsAsync(new List<RepoCustomDomain>());
-            _repoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()))
-                     .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
-            _repoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>()))
-                     .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true, ModifiedCount = 2 });
-
-            var request = new RepoDomainUpdateRequest
-            {
-                ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomain = "d.com", RepoUrl = "u" } }
-            };
-            var result = await CreateService().UpdateRepoDomain(request);
-
-            result.IsSuccess.Should().BeTrue();
-            result.StatusCode.Should().Be(HttpStatusCode.OK);
-        }
-
-        [Fact]
-        public async Task UpdateRepoDomain_NotAcknowledged_ReturnsSomethingWrong()
-        {
-            _validator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-                      .ReturnsAsync(new ValidationResult());
-            _repoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-                     .ReturnsAsync(new List<RepoCustomDomain>());
-            _repoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()))
-                     .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-            _repoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>()))
-                     .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-
-            var result = await CreateService().UpdateRepoDomain(new RepoDomainUpdateRequest
-            {
-                ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain>()
-            });
-
-            result.IsSuccess.Should().BeFalse();
-            result.Message.Should().Be("Something went wrong.");
-        }
-
-        [Fact]
-        public async Task UpdateRepoDomain_Exception_ReturnsBadRequest()
-        {
-            _validator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-                      .ThrowsAsync(new InvalidOperationException("boom"));
-            var result = await CreateService().UpdateRepoDomain(new RepoDomainUpdateRequest());
-            result.IsSuccess.Should().BeFalse();
-            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
-        }
-
-        // ---- TransformToRepoCustomDomains ----
-
-        [Fact]
-        public async Task TransformToRepoCustomDomains_NullDomains_ReturnsEmpty()
-        {
-            var result = await CreateService().TransformToRepoCustomDomains(new RepoDomainUpdateRequest { repoWithDomains = null });
-            result.Should().BeEmpty();
-        }
-
-        [Fact]
-        public async Task TransformToRepoCustomDomains_NewAndExisting_MergesCorrectly()
-        {
-            var existing = new RepoCustomDomain { RepoId = "r1", ProjectId = "tenant-vcs", ProjectEnv = "prod", CustomDeploymentDomain = "old.com" };
-            _repoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-                     .ReturnsAsync(new List<RepoCustomDomain> { existing });
-
-            var request = new RepoDomainUpdateRequest
-            {
-                ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain>
-                {
-                    new() { RepoId = "r1", CustomDeploymentDomain = "new.com", RepoUrl = "u1" }, // existing -> updated
-                    new() { RepoId = "r2", CustomDeploymentDomain = "d2.com", RepoUrl = "u2" },   // new
-                    new() { RepoId = "", CustomDeploymentDomain = "skip" }                          // skipped
-                }
-            };
-
-            var result = await CreateService().TransformToRepoCustomDomains(request);
-
-            result.Should().HaveCount(2);
-            result.First(d => d.RepoId == "r1").CustomDeploymentDomain.Should().Be("new.com");
-            result.Should().Contain(d => d.RepoId == "r2");
+            typeof(VcsRepositoryService).GetConstructors().SelectMany(c => c.GetParameters())
+                .Should().NotContain(p => p.ParameterType == typeof(IValidator<RepoDomainUpdateRequest>));
         }
     }
 }

@@ -1,6 +1,7 @@
 using Blocks.Genesis.Entities.Release;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Blocks.Genesis;
@@ -347,87 +348,186 @@ namespace XUnitTest.Devops.Deployment
             (await _sut.UpdateRepo(repo)).Should().BeFalse();
         }
 
+        // ---- Custom domains ----
+
+        private static MongoDB.Bson.BsonDocument Render(UpdateDefinition<Repo> update) =>
+            update.Render(new RenderArgs<Repo>(MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<Repo>(),
+                MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry)).AsBsonDocument;
+
+        private static MongoDB.Bson.BsonDocument Render(FilterDefinition<Repo> filter) =>
+            filter.Render(new RenderArgs<Repo>(MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<Repo>(),
+                MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry));
+
+        private (List<UpdateDefinition<Repo>> Updates, List<FilterDefinition<Repo>> Filters) CaptureUpdates(long matched = 1, long modified = 1)
+        {
+            var updates = new List<UpdateDefinition<Repo>>();
+            var filters = new List<FilterDefinition<Repo>>();
+            _repos.Setup(c => c.UpdateOneAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<UpdateDefinition<Repo>>(),
+                      It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback<FilterDefinition<Repo>, UpdateDefinition<Repo>, UpdateOptions, CancellationToken>((f, u, _, _) => { filters.Add(f); updates.Add(u); })
+                  .ReturnsAsync(new UpdateResult.Acknowledged(matched, modified, null));
+            return (updates, filters);
+        }
+
+        private RepoRepository WithAccess(global::Devops.DomainService.Deployment.Interfaces.IReleaseDataAccess access) =>
+            new(_provider.Object, new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string> { ["RootTenantId"] = "root" }).Build(),
+                new Mock<ILogger<RepoRepository>>().Object, new Mock<IBlocksSecret>().Object, access);
+
         [Fact]
-        public async Task UpdateRepoDomain_WritesOneOperationPerCompleteRow()
+        public async Task UpdateRepoCustomDomains_SetsTheListAndThePrimary_LeavingTheFlag()
         {
             SetTenant("tenant-b");
-            IEnumerable<WriteModel<Repo>> sent = null;
-            _repos.Setup(c => c.BulkWriteAsync(
-                      It.IsAny<IEnumerable<WriteModel<Repo>>>(),
-                      It.IsAny<BulkWriteOptions>(),
-                      It.IsAny<CancellationToken>()))
-                  .Callback<IEnumerable<WriteModel<Repo>>, BulkWriteOptions, CancellationToken>((w, _, _) => sent = w)
-                  .ReturnsAsync(new BulkWriteResult<Repo>.Acknowledged(
-                      2, 2, 0, 0, 2, new List<WriteModel<Repo>>(), new List<BulkWriteUpsert>()));
+            var (updates, filters) = CaptureUpdates();
 
-            var result = await _sut.UpdateRepoDomain(new RepoDomainUpdateRequest
-            {
-                repoWithDomains =
-                [
-                    new RepoWithDomain { RepoId = "repo-1", CustomDeploymentDomain = "https://a.example.com" },
-                    new RepoWithDomain { RepoId = "repo-2", CustomDeploymentDomain = "https://b.example.com" },
-                ],
-            });
+            var result = await _sut.UpdateRepoCustomDomainsAsync("repo-1", ["https://a.example.com", "https://b.example.com"]);
 
-            sent.Should().HaveCount(2);
-            result.RequestedCount.Should().Be(2);
-            result.MatchedCount.Should().Be(2);
-            result.ModifiedCount.Should().Be(2);
+            result.Should().BeEquivalentTo(new { RequestedCount = 1, MatchedCount = 1, ModifiedCount = 1, IsAcknowledged = true });
+            var set = Render(updates.Single())["$set"].AsBsonDocument;
+            set["CustomDeploymentUrls"].AsBsonArray.Select(v => v.AsString).Should().Equal("https://a.example.com", "https://b.example.com");
+            set["CustomDeploymentUrl"].AsString.Should().Be("https://a.example.com");
+            set.Contains("IsCustomDomainOnly").Should().BeFalse();
+            // Tenant isolation: ItemId, the caller's project and not archived.
+            var filter = Render(filters.Single()).ToString();
+            filter.Should().Contain("repo-1").And.Contain("tenant-b").And.Contain("IsArchived");
+        }
+
+        [Fact]
+        public async Task UpdateRepoCustomDomains_EmptyList_ClearsThePrimaryAndTheCustomOnlyFlag()
+        {
+            SetTenant("tenant-b");
+            var (updates, _) = CaptureUpdates();
+
+            await _sut.UpdateRepoCustomDomainsAsync("repo-1", []);
+
+            var set = Render(updates.Single())["$set"].AsBsonDocument;
+            set["CustomDeploymentUrls"].AsBsonArray.Should().BeEmpty();
+            set["CustomDeploymentUrl"].IsBsonNull.Should().BeTrue();
+            set["IsCustomDomainOnly"].AsBoolean.Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task UpdateRepoCustomDomains_MatchesNothing_ReportsMatched0()
+        {
+            SetTenant("tenant-b");
+            CaptureUpdates(matched: 0, modified: 0);
+
+            var result = await _sut.UpdateRepoCustomDomainsAsync("gone", ["https://a.example.com"]);
+
+            result.MatchedCount.Should().Be(0);
             result.IsAcknowledged.Should().BeTrue();
         }
 
         [Fact]
-        public async Task UpdateRepoDomain_SkipsRowsMissingARepoOrADomain()
+        public async Task UpdateRepoCustomDomains_NotAcknowledged_ReportsZeroCounts()
         {
             SetTenant("tenant-b");
-            IEnumerable<WriteModel<Repo>> sent = null;
-            _repos.Setup(c => c.BulkWriteAsync(
-                      It.IsAny<IEnumerable<WriteModel<Repo>>>(),
-                      It.IsAny<BulkWriteOptions>(),
-                      It.IsAny<CancellationToken>()))
-                  .Callback<IEnumerable<WriteModel<Repo>>, BulkWriteOptions, CancellationToken>((w, _, _) => sent = w)
-                  .ReturnsAsync(new BulkWriteResult<Repo>.Acknowledged(
-                      1, 1, 0, 0, 1, new List<WriteModel<Repo>>(), new List<BulkWriteUpsert>()));
+            _repos.Setup(c => c.UpdateOneAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<UpdateDefinition<Repo>>(),
+                      It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+                  .ReturnsAsync(UpdateResult.Unacknowledged.Instance);
 
-            var result = await _sut.UpdateRepoDomain(new RepoDomainUpdateRequest
-            {
-                repoWithDomains =
-                [
-                    new RepoWithDomain { RepoId = "repo-1", CustomDeploymentDomain = "https://a.example.com" },
-                    new RepoWithDomain { RepoId = "", CustomDeploymentDomain = "https://b.example.com" },
-                    new RepoWithDomain { RepoId = "repo-3", CustomDeploymentDomain = "   " },
-                ],
-            });
+            var result = await _sut.UpdateRepoCustomDomainsAsync("repo-1", ["https://a.example.com"]);
 
-            // An incomplete row is dropped rather than written as a blank domain.
-            sent.Should().ContainSingle();
-            result.RequestedCount.Should().Be(1);
+            result.Should().BeEquivalentTo(new { RequestedCount = 1, MatchedCount = 0, ModifiedCount = 0, IsAcknowledged = false });
+        }
+
+        // A8: a denied edit policy no longer reports success after writing; it matches nothing and writes nothing.
+        [Fact]
+        public async Task UpdateRepoCustomDomains_PolicyDenies_Matched0_AndNoWrite()
+        {
+            SetTenant("tenant-b");
+            var access = new Mock<global::Devops.DomainService.Deployment.Interfaces.IReleaseDataAccess>();
+            access.Setup(a => a.EditFilterAsync(It.IsAny<string>(), It.IsAny<FilterDefinition<Repo>>(), It.IsAny<string>(), It.IsAny<string>()))
+                  .ReturnsAsync((FilterDefinition<Repo>)null);
+
+            var result = await WithAccess(access.Object).UpdateRepoCustomDomainsAsync("repo-1", ["https://a.example.com"]);
+
+            result.Should().BeEquivalentTo(new { RequestedCount = 1, MatchedCount = 0, ModifiedCount = 0, IsAcknowledged = true });
+            _repos.Verify(c => c.UpdateOneAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<UpdateDefinition<Repo>>(),
+                It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()), Times.Never);
         }
 
         [Fact]
-        public async Task UpdateRepoDomain_SendsAnUnorderedBulkSoOneBadRowDoesNotStopTheRest()
+        public async Task CanEditRepo_PolicyDenied_IsFalse_WithoutAQuery()
+        {
+            var access = new Mock<global::Devops.DomainService.Deployment.Interfaces.IReleaseDataAccess>();
+            access.Setup(a => a.EditFilterAsync("Repo", It.IsAny<FilterDefinition<Repo>>(), "RepoRepository.UpdateRepoCustomDomains", null))
+                  .ReturnsAsync((FilterDefinition<Repo>)null);
+
+            (await WithAccess(access.Object).CanEditRepoAsync("repo-1")).Should().BeFalse();
+            _repos.Verify(c => c.CountDocumentsAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()), Times.Never);
+        }
+
+        // C8: a row policy ("only my repositories") denies by matching nothing, not by returning null.
+        [Theory]
+        [InlineData(1L, true)]
+        [InlineData(0L, false)]
+        public async Task CanEditRepo_RowPolicy_IsTriedAgainstTheRepository(long matching, bool allowed)
         {
             SetTenant("tenant-b");
-            BulkWriteOptions options = null;
-            _repos.Setup(c => c.BulkWriteAsync(
-                      It.IsAny<IEnumerable<WriteModel<Repo>>>(),
-                      It.IsAny<BulkWriteOptions>(),
-                      It.IsAny<CancellationToken>()))
-                  .Callback<IEnumerable<WriteModel<Repo>>, BulkWriteOptions, CancellationToken>((_, o, _) => options = o)
-                  .ReturnsAsync(new BulkWriteResult<Repo>.Acknowledged(
-                      1, 1, 0, 0, 1, new List<WriteModel<Repo>>(), new List<BulkWriteUpsert>()));
+            var access = new Mock<global::Devops.DomainService.Deployment.Interfaces.IReleaseDataAccess>();
+            access.Setup(a => a.EditFilterAsync("Repo", It.IsAny<FilterDefinition<Repo>>(), "RepoRepository.UpdateRepoCustomDomains", null))
+                  .ReturnsAsync((string _, FilterDefinition<Repo> f, string _, string _) => f);
+            CountOptions options = null;
+            _repos.Setup(c => c.CountDocumentsAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<CountOptions>(), It.IsAny<CancellationToken>()))
+                  .Callback<FilterDefinition<Repo>, CountOptions, CancellationToken>((_, o, _) => options = o)
+                  .ReturnsAsync(matching);
 
-            await _sut.UpdateRepoDomain(new RepoDomainUpdateRequest
-            {
-                repoWithDomains =
-                [
-                    new RepoWithDomain { RepoId = "repo-1", CustomDeploymentDomain = "https://a.example.com" },
-                ],
-            });
-
-            options.IsOrdered.Should().BeFalse();
+            (await WithAccess(access.Object).CanEditRepoAsync("repo-1")).Should().Be(allowed);
+            options.Limit.Should().Be(1);
         }
-    
+
+        // P5 / H10: a successful archive makes exactly one extra delete, scoped to the repository and its project.
+        [Theory]
+        [InlineData(1, 1)]
+        [InlineData(0, 0)]
+        public async Task ArchiveRepo_DeletesTheReservationsOnlyAfterAnArchive(long matched, int deletes)
+        {
+            var rows = new Mock<IMongoCollection<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>>();
+            FilterDefinition<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain> sent = null;
+            rows.Setup(c => c.DeleteManyAsync(It.IsAny<FilterDefinition<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>>(), It.IsAny<CancellationToken>()))
+                .Callback<FilterDefinition<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>, CancellationToken>((f, _) => sent = f)
+                .ReturnsAsync(new DeleteResult.Acknowledged(2));
+            _tenantDb.Setup(d => d.GetCollection<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>("RepoCustomDomains", null)).Returns(rows.Object);
+            _tenantRepos.Setup(c => c.UpdateOneAsync(It.IsAny<FilterDefinition<Repo>>(), It.IsAny<UpdateDefinition<Repo>>(),
+                    It.IsAny<UpdateOptions>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new UpdateResult.Acknowledged(matched, matched, null));
+            var sut = WithAccess(new XUnitTest.TestDoubles.PassThroughReleaseDataAccess());
+
+            (await sut.ArchiveRepo("repo-1", "tenant-b")).Should().Be(matched == 1);
+
+            rows.Verify(c => c.DeleteManyAsync(It.IsAny<FilterDefinition<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>>(), It.IsAny<CancellationToken>()), Times.Exactly(deletes));
+            if (deletes == 1)
+            {
+                var rendered = sent.Render(new RenderArgs<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>(
+                    MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry.GetSerializer<global::Devops.DomainService.Deployment.Entities.RepoCustomDomain>(),
+                    MongoDB.Bson.Serialization.BsonSerializer.SerializerRegistry)).ToString();
+                rendered.Should().Contain("repo-1").And.Contain("tenant-b");
+            }
+        }
+
+        [Fact]
+        public async Task FindRepoCustomDomains_EmptyInputs_RunsNoQuery()
+        {
+            var root = new Mock<IMongoDatabase>(MockBehavior.Strict);
+            _provider.Setup(p => p.GetDatabase("root")).Returns(root.Object);
+
+            (await WithAccess(new XUnitTest.TestDoubles.PassThroughReleaseDataAccess()).FindRepoCustomDomainsAsync("p", [], []))
+                .Should().BeEmpty();
+
+            _provider.Verify(p => p.GetDatabase("root"), Times.Never);
+        }
+
+        [Fact]
+        public async Task InsertAndDelete_EmptyInputs_TouchNoDatabase()
+        {
+            var sut = WithAccess(new XUnitTest.TestDoubles.PassThroughReleaseDataAccess());
+
+            await sut.InsertRepoCustomDomainsAsync([]);
+            await sut.DeleteRepoCustomDomainsAsync([]);
+
+            _provider.Verify(p => p.GetDatabase(It.IsAny<string>()), Times.Never);
+        }
+
         [Fact]
         public async Task SaveRepo_SwallowsAWriteFailureSoRegistrationStillAnswers()
         {

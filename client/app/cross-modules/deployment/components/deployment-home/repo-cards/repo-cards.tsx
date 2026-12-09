@@ -15,6 +15,7 @@ import {
 } from "@/cross-modules/deployment/hooks/use-github-info";
 import BranchVerificationModal from "@blocks-deployment/components/deployment-details/shared/unmatched-branch-modal";
 import { CustomDomainOnlyTarget } from "@blocks-deployment/components/deployment-details/shared/custom-domain-only-target";
+import { CustomDomainList } from "@blocks-deployment/components/deployment-details/shared/custom-domain-list";
 import { DEPLOYMENT_OPTIONS_DETAILS } from "@blocks-deployment/models/deployment-settings";
 import { isCustomDomainOnly } from "@blocks-deployment/utils/custom-domain.utils";
 import { RepositoryAccessModal } from "./repository-access-modal";
@@ -31,6 +32,8 @@ export interface IRepoResponse {
   repoUrl: string;
   defaultDeploymentUrl: string;
   customDeploymentUrl: string | null;
+  /** Every custom domain, primary first. Absent on repositories saved before several domains were allowed. */
+  customDeploymentUrls?: string[] | null;
   /** Deploys to the custom domain alone. Absent on older repositories, which deploy to both. */
   isCustomDomainOnly?: boolean;
   branch: string | null;
@@ -206,23 +209,11 @@ export const RepoCards = ({ repo }: { repo: IRepoResponse }) => {
                 <p className="text-sm text-low-emphasis">
                   {t("REPO_CARDS.CUSTOM_DEPLOYMENT_URL")}
                 </p>
-                {repo.customDeploymentUrl &&
-                repo.customDeploymentUrl !== "N/A" ? (
-                  <CopyToClipboardButton
-                    textToCopy={repo.customDeploymentUrl}
-                    isHoverable={false}>
-                    <a
-                      href={repo.customDeploymentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block truncate text-sm text-blue-600 hover:underline"
-                      onClick={(e) => e.stopPropagation()}>
-                      {repo.customDeploymentUrl}
-                    </a>
-                  </CopyToClipboardButton>
-                ) : (
-                  <span className="block truncate text-sm">{t(REPO_CARDS_NOT_AVAILABLE)}</span>
-                )}
+                <CustomDomainList
+                  target={repo}
+                  emptyText={t(REPO_CARDS_NOT_AVAILABLE)}
+                  linkClassName="text-blue-600"
+                />
               </div>
             </div>
 

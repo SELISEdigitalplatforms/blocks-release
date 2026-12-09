@@ -50,7 +50,8 @@ public class MyService
 | `SearchRepositoriesAsync(search, pageNumber, pageSize)` | Searches the authenticated user's GitHub repositories |
 | `GetBranchesAsync(repo)` | Retrieves the branches for the specified GitHub repository |
 | `GithubBranchExistsAsync(repoId)` | Checks whether the configured branch exists for the given repository |
-| `UpdateRepoDomainAsync(request)` | Updates the custom deployment domains for the given repositories |
+| `UpdateRepoDomainAsync(request)` | Updates the custom deployment domains for the given repositories: `CustomDeploymentDomains` is the full ordered list (first = primary, `[]` removes all); a single `CustomDeploymentDomain` replaces the primary only |
+| `GetCustomDomainUsageAsync(projectId, domain)` | Tells which non-archived repository of the project uses a custom domain (`CustomDomainUsage { InUse, RepoId, RepoName }`), so a domain in use is not deleted |
 
 ## Migrating from 4.x
 

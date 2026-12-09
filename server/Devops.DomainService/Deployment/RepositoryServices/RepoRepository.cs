@@ -3,6 +3,7 @@ using Blocks.Genesis.Entities.Release;
 using Blocks.Genesis;
 using Devops.DomainService.Deployment.Entities;
 using Devops.DomainService.Deployment.Interfaces;
+using Devops.DomainService.Deployment.Models;
 using Devops.DomainService.Deployment.Models.Dtos;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Models.Response;
@@ -20,6 +21,8 @@ namespace Devops.DomainService.Deployment.RepositoryServices;
 public class RepoRepository : IRepoRepository
 {
     private const string ReposCollection = "Repos";
+    private const string CustomDomainsCollectionName = "RepoCustomDomains";
+    private const string CustomDomainsCallSite = "RepoRepository.UpdateRepoCustomDomains";
     private readonly ILogger<RepoRepository> _logger;
     private readonly IDbContextProvider _dbContextProvider;
     private readonly IConfiguration _configuration;
@@ -417,7 +420,30 @@ public class RepoRepository : IRepoRepository
             .Set(r => r.LastUpdatedDate, DateTime.UtcNow);
 
         var result = await collection.UpdateOneAsync(filter, update);
-        return result.MatchedCount == 1;
+        if (result.MatchedCount != 1)
+            return false;
+
+        await ReleaseCustomDomainsAsync(repoId, tenantId);
+        return true;
+    }
+
+    /// <summary>
+    /// Frees an archived repository's custom domains: deletes its reservation rows in its project. The archive has
+    /// already happened, so a failure here is logged and does not change its result; the rows then stay until
+    /// someone removes them by hand.
+    /// </summary>
+    private async Task ReleaseCustomDomainsAsync(string repoId, string tenantId)
+    {
+        try
+        {
+            await CustomDomainsCollection().DeleteManyAsync(
+                Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, tenantId)
+                & Builders<RepoCustomDomain>.Filter.Eq(r => r.RepoId, repoId));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Archived repo {RepoId} but could not free its custom domains.", repoId);
+        }
     }
 
     private IMongoCollection<Repo> ProjectCollection(Tenant project)
@@ -432,125 +458,92 @@ public class RepoRepository : IRepoRepository
             .GetCollection<Repo>(ReposCollection);
     }
 
-    /// <summary>
-    /// Checks each requested domain against CustomDeploymentUrl's validation rules, before anything is written;
-    /// throws <see cref="DataValidationException"/> on the first refused one. Returns the domains to apply.
-    /// </summary>
-    public async Task<List<RepoWithDomain>> CheckRepoDomainsAsync(RepoDomainUpdateRequest request)
+    /// <remarks>
+    /// The policy may be a row filter (for example "only my repositories"), which denies a repository without
+    /// returning null; so the filter is tried against the repository itself (one indexed count) before any write.
+    /// </remarks>
+    public async Task<bool> CanEditRepoAsync(string repoId)
     {
-        var requested = request.repoWithDomains
-            .Where(rd => !string.IsNullOrWhiteSpace(rd.RepoId) && !string.IsNullOrWhiteSpace(rd.CustomDeploymentDomain))
-            .ToList();
-        foreach (var rd in requested)
-            await _access.CheckUpdateAsync(ReleaseSchemas.Repo, Builders<Repo>.Update.Set(r => r.CustomDeploymentUrl, rd.CustomDeploymentDomain), "RepoRepository.UpdateRepoDomain");
-        return requested;
-    }
-
-    public async Task<BulkOperationSummary> UpdateRepoDomain(RepoDomainUpdateRequest request)
-    {
-        var collection = _dbContextProvider.GetCollection<Repo>(ReposCollection);
         var projectId = BlocksContext.GetContext()?.TenantId;
+        var filter = await _access.EditFilterAsync(ReleaseSchemas.Repo,
+            Builders<Repo>.Filter.Eq(r => r.ItemId, repoId) & Builders<Repo>.Filter.Eq(r => r.ProjectId, projectId) & NotArchived,
+            CustomDomainsCallSite);
+        if (filter is null)
+            return false;
+        return await _dbContextProvider.GetCollection<Repo>(ReposCollection)
+            .CountDocumentsAsync(filter, new CountOptions { Limit = 1 }) > 0;
+    }
 
-        // One resolver call for the whole batch: the policy filter of an empty base is ANDed into every model.
-        var policy = await _access.EditFilterAsync(ReleaseSchemas.Repo,
-            FilterDefinition<Repo>.Empty, "RepoRepository.UpdateRepoDomain");
-        if (policy is null)
-            return new BulkOperationSummary { RequestedCount = 0, MatchedCount = 0, ModifiedCount = 0, IsAcknowledged = true };
+    public Task CheckRepoCustomDomainAsync(string customDeploymentUrl) =>
+        _access.CheckUpdateAsync(ReleaseSchemas.Repo,
+            Builders<Repo>.Update.Set(r => r.CustomDeploymentUrl, customDeploymentUrl), CustomDomainsCallSite);
 
-        var requested = await CheckRepoDomainsAsync(request);
+    public async Task<BulkOperationSummary> UpdateRepoCustomDomainsAsync(string repoId, IReadOnlyList<string> customDeploymentUrls)
+    {
+        var projectId = BlocksContext.GetContext()?.TenantId;
+        var filter = await _access.EditFilterAsync(ReleaseSchemas.Repo,
+            Builders<Repo>.Filter.Eq(r => r.ItemId, repoId) & Builders<Repo>.Filter.Eq(r => r.ProjectId, projectId) & NotArchived,
+            CustomDomainsCallSite);
+        if (filter is null)
+            return new BulkOperationSummary { RequestedCount = 1, MatchedCount = 0, ModifiedCount = 0, IsAcknowledged = true };
 
-        var bulkOps = requested
-            .Select(rd => new UpdateOneModel<Repo>(
-                Builders<Repo>.Filter.Eq(r => r.ItemId, rd.RepoId) &
-                Builders<Repo>.Filter.Eq(r => r.ProjectId, projectId) &
-                policy,
-                Builders<Repo>.Update.Set(r => r.CustomDeploymentUrl, rd.CustomDeploymentDomain)))
-            .ToList();
+        var urls = customDeploymentUrls.ToList();
+        var update = Builders<Repo>.Update
+            .Set(r => r.CustomDeploymentUrls, urls)
+            .Set(r => r.CustomDeploymentUrl, urls.Count > 0 ? urls[0] : null);
+        if (urls.Count == 0)
+            update = update.Set(r => r.IsCustomDomainOnly, false);
 
-        var result = await collection.BulkWriteAsync(bulkOps, new BulkWriteOptions { IsOrdered = false });
-
+        var result = await _dbContextProvider.GetCollection<Repo>(ReposCollection).UpdateOneAsync(filter, update);
         return new BulkOperationSummary
         {
-            RequestedCount = bulkOps.Count,
-            MatchedCount = (int)result.MatchedCount,
-            ModifiedCount = (int)result.ModifiedCount,
+            RequestedCount = 1,
+            MatchedCount = result.IsAcknowledged ? (int)result.MatchedCount : 0,
+            ModifiedCount = result.IsAcknowledged ? (int)result.ModifiedCount : 0,
             IsAcknowledged = result.IsAcknowledged
         };
     }
 
-    public async Task<BulkOperationSummary> UpsertRepoCustomDomainsAsync(List<RepoCustomDomain> domains)
+    public async Task<List<RepoCustomDomain>> FindRepoCustomDomainsAsync(
+        string projectId, IReadOnlyCollection<string> repoIds, IReadOnlyCollection<string> hosts)
     {
-        var _dbContext = _dbContextProvider.GetDatabase(_configuration["RootTenantId"]);
-        var collection = _dbContext.GetCollection<RepoCustomDomain>("RepoCustomDomains");
+        var filters = new List<FilterDefinition<RepoCustomDomain>>();
+        if (repoIds.Count > 0)
+            filters.Add(Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, projectId)
+                        & Builders<RepoCustomDomain>.Filter.In(r => r.RepoId, repoIds));
+        if (hosts.Count > 0)
+            filters.Add(AnyStoredForm(hosts));
+        if (filters.Count == 0)
+            return [];
 
-        var bulkOps = domains.Select(d => new ReplaceOneModel<RepoCustomDomain>(
-        Builders<RepoCustomDomain>.Filter.Eq(x => x.ItemId, d.ItemId), d)
-        { IsUpsert = true }).ToList();
-
-        var result = await collection.BulkWriteAsync(bulkOps);
-        return new BulkOperationSummary
-        {
-            RequestedCount = bulkOps.Count,
-            MatchedCount = (int)result.MatchedCount,
-            ModifiedCount = (int)result.ModifiedCount,
-            IsAcknowledged = result.IsAcknowledged
-        };
+        return await CustomDomainsCollection().Find(Builders<RepoCustomDomain>.Filter.Or(filters)).ToListAsync();
     }
 
-    public async Task<List<RepoCustomDomain>> GetRepoCustomDomainsAsync(List<RepoWithDomain> domains, string projectId)
-    {
-        var _dbContext = _dbContextProvider.GetDatabase(_configuration["RootTenantId"]);
-        var collection = _dbContext.GetCollection<RepoCustomDomain>("RepoCustomDomains");
-
-        var repoIds = domains
-            .Where(x => !string.IsNullOrWhiteSpace(x.RepoId))
-            .Select(x => x.RepoId)
-            .ToList();
-
-        if (!repoIds.Any())
-            return new List<RepoCustomDomain>();
-
-        var filter = Builders<RepoCustomDomain>.Filter.And(
-                Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, projectId),
-                Builders<RepoCustomDomain>.Filter.In(r => r.RepoId, repoIds)
-            );
-        return await collection.Find(filter).ToListAsync();
-    }
-
-    public async Task<bool> GetRepoCustomDomainExists(List<RepoWithDomain> domains)
-    {
-        var _dbContext = _dbContextProvider.GetDatabase(_configuration["RootTenantId"]);
-        var collection = _dbContext.GetCollection<RepoCustomDomain>("RepoCustomDomains");
-
-        var domainsToCheck = domains
-            .Where(x => !string.IsNullOrWhiteSpace(x.CustomDeploymentDomain))
-            .Select(x => x.CustomDeploymentDomain.Trim().ToLower())
-            .Distinct()
-            .ToList();
-
-        if (!domainsToCheck.Any())
-            return true;
-
-        var existingDomains = await collection.Find(x =>
-            domainsToCheck.Contains(x.CustomDeploymentDomain.ToLower()))
+    public async Task<List<RepoCustomDomain>> FindRepoCustomDomainsByHostAsync(string projectId, string host) =>
+        await CustomDomainsCollection()
+            .Find(Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, projectId) & AnyStoredForm([host]))
             .ToListAsync();
 
-        foreach (var item in domains)
-        {
-            var domain = item.CustomDeploymentDomain?.Trim().ToLower();
+    public Task InsertRepoCustomDomainsAsync(IReadOnlyCollection<RepoCustomDomain> rows) =>
+        rows.Count == 0 ? Task.CompletedTask : CustomDomainsCollection().InsertManyAsync(rows);
 
-            if (string.IsNullOrEmpty(domain))
-                continue;
+    public Task DeleteRepoCustomDomainsAsync(IReadOnlyCollection<string> itemIds) =>
+        itemIds.Count == 0
+            ? Task.CompletedTask
+            : CustomDomainsCollection().DeleteManyAsync(Builders<RepoCustomDomain>.Filter.In(r => r.ItemId, itemIds));
 
-            var conflict = existingDomains
-                .FirstOrDefault(x => x.CustomDeploymentDomain.ToLower() == domain && x.RepoId != item.RepoId);
+    /// <summary>The domain reservations: one row per repository and host, in the root database, shared by every project.</summary>
+    private IMongoCollection<RepoCustomDomain> CustomDomainsCollection() =>
+        _dbContextProvider.GetDatabase(_configuration["RootTenantId"]).GetCollection<RepoCustomDomain>(CustomDomainsCollectionName);
 
-            if (conflict != null)
-                return false;
-        }
-
-        return true;
-    }
+    /// <summary>
+    /// Rows whose stored domain is one of <paramref name="hosts"/> in any stored form (scheme, case, trailing dot or
+    /// slash): stored values were never normalized, so an equality match would miss old rows.
+    /// </summary>
+    private static FilterDefinition<RepoCustomDomain> AnyStoredForm(IEnumerable<string> hosts) =>
+        Builders<RepoCustomDomain>.Filter.Or(hosts.Select(host =>
+            Builders<RepoCustomDomain>.Filter.Regex(r => r.CustomDeploymentDomain,
+                new BsonRegularExpression(CustomDomainHost.StoredFormPattern(host), "i"))));
 
     public async Task<DeploySettings> GetDeploySettings(string hostingProviderId, string regionId, string machineConfigId)
     {

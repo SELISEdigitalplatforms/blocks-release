@@ -7,10 +7,12 @@ same shape as `blocks-logic/e2e`, `blocks-data/e2e`, and `blocks-utilities/e2e`.
 ## One-time setup
 
 1. **Configure env**: copy the template and fill in your values:
+
    ```bash
    cd e2e
    cp .env.e2e.example .env.e2e
    ```
+
    Set `E2E_USERNAME` / `E2E_PASSWORD`. `.env.e2e` is gitignored; never commit
    real credentials.
 
@@ -84,19 +86,19 @@ E2E_FEATURES=deployment npm run test:features
 
 ## Knobs in `.env.e2e`
 
-| Variable | Effect |
-|---|---|
-| `E2E_BASE_URL` | Blocks **Release** host. Dev: `https://dev-release.blocksdevelopers.com`. Prod: `https://release.seliseblocks.com`. |
-| `E2E_OS_BASE_URL` | Blocks **OS** (optional). Derived: `dev-release`→`dev-os`, `release.`→`os.`. |
-| `E2E_USERNAME` / `E2E_PASSWORD` | OIDC test account. |
-| `PROJECT_NAME` | Optional create prefix (`${PROJECT_NAME} ${Date.now()}`). |
-| `E2E_REUSE_PROJECT_NAME` | Reuse named project instead of creating. |
-| `E2E_PROJECT_ID` | Open project by UUID — skips console card search. |
-| `E2E_KEEP_PROJECT=1` | Never delete shared project after run. |
-| `E2E_NO_WEBSERVER=1` | Don't auto-start the app (required for remote host). |
-| `E2E_FEATURES` | Comma-separated feature ids or `all` for `test:features`. |
-| `E2E_PAUSE_MS` | Hold browser after each test (headed debugging). |
-| `E2E_SLOWMO` | Slow motion ms per Playwright action. |
+| Variable                        | Effect                                                                                                              |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `E2E_BASE_URL`                  | Blocks **Release** host. Dev: `https://dev-release.blocksdevelopers.com`. Prod: `https://release.seliseblocks.com`. |
+| `E2E_OS_BASE_URL`               | Blocks **OS** (optional). Derived: `dev-release`→`dev-os`, `release.`→`os.`.                                        |
+| `E2E_USERNAME` / `E2E_PASSWORD` | OIDC test account.                                                                                                  |
+| `PROJECT_NAME`                  | Optional create prefix (`${PROJECT_NAME} ${Date.now()}`).                                                           |
+| `E2E_REUSE_PROJECT_NAME`        | Reuse named project instead of creating.                                                                            |
+| `E2E_PROJECT_ID`                | Open project by UUID — skips console card search.                                                                   |
+| `E2E_KEEP_PROJECT=1`            | Never delete shared project after run.                                                                              |
+| `E2E_NO_WEBSERVER=1`            | Don't auto-start the app (required for remote host).                                                                |
+| `E2E_FEATURES`                  | Comma-separated feature ids or `all` for `test:features`.                                                           |
+| `E2E_PAUSE_MS`                  | Hold browser after each test (headed debugging).                                                                    |
+| `E2E_SLOWMO`                    | Slow motion ms per Playwright action.                                                                               |
 
 ## Lifecycle
 

@@ -70,7 +70,7 @@ test.describe("Deployment", () => {
     // below early-return when no card exists.
     // -------------------------------------------------------------------------
     if (!(await repoCard.isVisible().catch(() => false))) {
-      return
+      return;
     }
 
     await test.step("[Positive] opening a repo card navigates to Repository Details", async () => {

@@ -137,9 +137,7 @@ async function installEnvPasteApiMocks(page: Page) {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify(
-        okEnvelope({ repo: fakeRepo, build: [], totalCount: 0 }),
-      ),
+      body: JSON.stringify(okEnvelope({ repo: fakeRepo, build: [], totalCount: 0 })),
     });
   });
 
@@ -149,9 +147,7 @@ async function installEnvPasteApiMocks(page: Page) {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(
-        okEnvelope(
-          hasSecrets ? activeMeta(FAKE_REPO_ID) : emptyMeta(FAKE_REPO_ID),
-        ),
+        okEnvelope(hasSecrets ? activeMeta(FAKE_REPO_ID) : emptyMeta(FAKE_REPO_ID)),
       ),
     });
   });
@@ -204,19 +200,14 @@ async function installEnvPasteApiMocks(page: Page) {
   });
 }
 
-async function openRepoDetails(
-  page: Page,
-): Promise<"real" | "mocked" | "none"> {
+async function openRepoDetails(page: Page): Promise<"real" | "mocked" | "none"> {
   await openReleaseDeployment(page);
 
   if (!(await hasLinkedRepository(page))) {
     await connectFirstRepository(page);
   }
 
-  const repoCard = page
-    .getByRole("button")
-    .filter({ hasText: "Deploys for" })
-    .first();
+  const repoCard = page.getByRole("button").filter({ hasText: "Deploys for" }).first();
   if (await repoCard.isVisible().catch(() => false)) {
     const repoName = await repoCardName(repoCard);
     await repoCard.click();
@@ -234,9 +225,9 @@ async function openRepoDetails(
   target.pathname = `/app/${itemId}/deployment/repo/${FAKE_REPO_ID}`;
   target.search = "tab=secrets";
   await page.goto(target.toString(), { waitUntil: "domcontentloaded" });
-  await expect(
-    page.getByRole("heading", { name: /Repository Details/i }).first(),
-  ).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole("heading", { name: /Repository Details/i }).first()).toBeVisible({
+    timeout: 30_000,
+  });
   return "mocked";
 }
 
@@ -277,9 +268,7 @@ async function openSecretsDialog(page: Page) {
 }
 
 test.describe("Env paste mode (#199)", () => {
-  test("Env mode parse, carry, validate, and optional save", async ({
-    page,
-  }) => {
+  test("Env mode parse, carry, validate, and optional save", async ({ page }) => {
     test.setTimeout(180_000);
 
     const mode = await openRepoDetails(page);
@@ -300,9 +289,7 @@ test.describe("Env paste mode (#199)", () => {
     const cancelButton = dialog.getByRole("button", { name: /^Cancel$/ });
 
     await test.step("[Positive] Env radio sits beside Key / value and Paste JSON (H1)", async () => {
-      await expect(
-        dialog.getByRole("radiogroup", { name: "Entry mode" }),
-      ).toBeVisible();
+      await expect(dialog.getByRole("radiogroup", { name: "Entry mode" })).toBeVisible();
       await expect(kvRadio).toBeVisible();
       await expect(jsonRadio).toBeVisible();
       await expect(envRadio).toBeVisible();
@@ -347,9 +334,7 @@ test.describe("Env paste mode (#199)", () => {
     await test.step("[Negative] malformed Env line blocks save (C2)", async () => {
       await envRadio.click();
       await envTextarea.fill("E2E_APP_URL=https://a.test\nNOT_A_VARIABLE");
-      await expect(
-        dialog.getByText("Line 2: expected KEY=VALUE."),
-      ).toBeVisible();
+      await expect(dialog.getByText("Line 2: expected KEY=VALUE.")).toBeVisible();
       await expect(saveButton).toBeDisabled();
       await expect(dialog).toBeVisible();
     });
@@ -367,18 +352,14 @@ test.describe("Env paste mode (#199)", () => {
 
     await test.step("[Negative] duplicate Env keys block save (C3)", async () => {
       await envTextarea.fill("A=1\nA=2");
-      await expect(
-        dialog.getByText('Line 2: key "A" was already set on line 1.'),
-      ).toBeVisible();
+      await expect(dialog.getByText('Line 2: key "A" was already set on line 1.')).toBeVisible();
       await expect(saveButton).toBeDisabled();
       await expect(dialog).toBeVisible();
     });
 
     await test.step("[Negative] empty Env paste blocks save (C1)", async () => {
       await envTextarea.fill("");
-      await expect(
-        dialog.getByText("Paste .env-formatted text, e.g. KEY=value."),
-      ).toBeVisible();
+      await expect(dialog.getByText("Paste .env-formatted text, e.g. KEY=value.")).toBeVisible();
       await expect(saveButton).toBeDisabled();
       await expect(dialog).toBeVisible();
     });
@@ -430,12 +411,12 @@ test.describe("Env paste mode (#199)", () => {
       });
       await expect(confirm).toBeVisible({ timeout: 10_000 });
       await confirm.getByRole("button", { name: /^Delete$/ }).click();
-      await expect(
-        page.getByText("Environment variables deleted"),
-      ).toBeVisible({ timeout: 30_000 });
-      await expect(
-        page.getByRole("button", { name: /^Add variables$/ }),
-      ).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText("Environment variables deleted")).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect(page.getByRole("button", { name: /^Add variables$/ })).toBeVisible({
+        timeout: 30_000,
+      });
     });
   });
 });

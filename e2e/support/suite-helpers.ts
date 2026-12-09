@@ -1,21 +1,21 @@
-import fs from "fs"
-import path from "path"
-import { type Page } from "@playwright/test"
+import fs from "fs";
+import path from "path";
+import { type Page } from "@playwright/test";
 import {
   openNamedProjectDashboard,
   waitForReleaseDashboardReady,
-} from "./create-and-delete-project"
-import { e2eBaseUrl } from "./env"
-import { ensureAuthenticated, isLoginSurface } from "./login-helper"
-import { RELEASE_SESSION_PATH, readReleaseProject } from "./release-project"
+} from "./create-and-delete-project";
+import { e2eBaseUrl } from "./env";
+import { ensureAuthenticated, isLoginSurface } from "./login-helper";
+import { RELEASE_SESSION_PATH, readReleaseProject } from "./release-project";
 
 async function persistSuiteSession(page: Page) {
-  fs.mkdirSync(path.dirname(RELEASE_SESSION_PATH), { recursive: true })
-  await page.context().storageState({ path: RELEASE_SESSION_PATH })
+  fs.mkdirSync(path.dirname(RELEASE_SESSION_PATH), { recursive: true });
+  await page.context().storageState({ path: RELEASE_SESSION_PATH });
 }
 
 function sharedDashboardUrl(itemId: string): string {
-  return `${e2eBaseUrl()}/app/${itemId}/dashboard`
+  return `${e2eBaseUrl()}/app/${itemId}/dashboard`;
 }
 
 async function reseedProjectContext(
@@ -23,8 +23,8 @@ async function reseedProjectContext(
   projectName: string,
   dashboardUrl: string | undefined,
 ) {
-  await openNamedProjectDashboard(page, projectName, { dashboardUrl })
-  await persistSuiteSession(page)
+  await openNamedProjectDashboard(page, projectName, { dashboardUrl });
+  await persistSuiteSession(page);
 }
 
 /**
@@ -37,47 +37,47 @@ async function reseedProjectContext(
  * localStorage, persist session, done — not used on every test.
  */
 export async function openSharedProjectDashboard(page: Page) {
-  const fixture = readReleaseProject()
+  const fixture = readReleaseProject();
   if (!fixture?.itemId) {
     throw new Error(
       "Missing fixtures/release-project.json (or itemId) — run the release-setup project first " +
         "(suite.setup.spec.ts).",
-    )
+    );
   }
 
-  const targetUrl = sharedDashboardUrl(fixture.itemId)
-  const fixtureDashboardUrl = fixture.dashboardUrl || targetUrl
+  const targetUrl = sharedDashboardUrl(fixture.itemId);
+  const fixtureDashboardUrl = fixture.dashboardUrl || targetUrl;
 
   const gotoDashboard = async () => {
-    await page.goto(targetUrl, { waitUntil: "domcontentloaded" })
-  }
+    await page.goto(targetUrl, { waitUntil: "domcontentloaded" });
+  };
 
-  await gotoDashboard()
+  await gotoDashboard();
 
   if (await isLoginSurface(page)) {
-    await ensureAuthenticated(page)
-    await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl)
-    return
+    await ensureAuthenticated(page);
+    await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl);
+    return;
   }
 
   try {
-    await waitForReleaseDashboardReady(page, fixture.projectName)
-    await persistSuiteSession(page)
+    await waitForReleaseDashboardReady(page, fixture.projectName);
+    await persistSuiteSession(page);
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    const bouncedToConsole = /landed on the console/i.test(message)
+    const message = error instanceof Error ? error.message : String(error);
+    const bouncedToConsole = /landed on the console/i.test(message);
 
-    let pathname = ""
+    let pathname = "";
     try {
-      pathname = new URL(page.url()).pathname
+      pathname = new URL(page.url()).pathname;
     } catch {
-      pathname = ""
+      pathname = "";
     }
 
     if (!bouncedToConsole && !/\/app\/console\/?$/i.test(pathname)) {
-      throw error
+      throw error;
     }
 
-    await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl)
+    await reseedProjectContext(page, fixture.projectName, fixtureDashboardUrl);
   }
 }

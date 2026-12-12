@@ -25,6 +25,7 @@ public class LogRetrievalService
     private readonly INotificationService _notificationService;
     private readonly IDataGatewayDeploymentRepository _dataGatewayDeploymentRepository;
     private readonly ILogger<LogRetrievalService> _logger;
+    private readonly IBuildUsageReporter _usageReporter;
 
     /// <summary>How often the build poller reads the PipelineRun while clone, build and deploy are still open.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
@@ -61,7 +62,8 @@ public class LogRetrievalService
                                 IMessageClient messageClient,
                                 INotificationService notificationService,
                                 IDataGatewayDeploymentRepository dataGatewayDeploymentRepository,
-                                ILogger<LogRetrievalService> logger = null
+                                ILogger<LogRetrievalService> logger = null,
+                                IBuildUsageReporter? usageReporter = null
                                )
     {
         _buildRepository = buildRepository;
@@ -71,6 +73,7 @@ public class LogRetrievalService
         _notificationService = notificationService;
         _dataGatewayDeploymentRepository = dataGatewayDeploymentRepository;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<LogRetrievalService>.Instance;
+        _usageReporter = usageReporter ?? new NoOpBuildUsageReporter();
         Delay = wait => Task.Delay(wait, Time);
     }
 
@@ -600,11 +603,25 @@ public class LogRetrievalService
                         succeeded ? "Build finished" : "Build failed",
                         succeeded ? "The build and deployment succeeded." : "The build or deployment failed.", succeeded,
                         ("buildId", build.ItemId), ("repoId", build.RepoId), ("projectId", tenantId), ("status", finalStatus)));
+
+                // Build minutes go to billing only for a decided deployment, never for an intermediate state.
+                if (outcome is EventStatus.SUCCEEDED or EventStatus.FAILED)
+                    await ReportBuildUsageAsync(build, tenantId, finalStatus);
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error updating deploymentStatus for {pipelineRunName}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Reports the build's minutes to billing; a failure is logged and never fails the status update.</summary>
+    private async Task ReportBuildUsageAsync(Build build, string tenantId, string finalStatus)
+    {
+        try { await _usageReporter.BuildFinishedAsync(build, tenantId, finalStatus, Time.GetUtcNow()); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Build usage report failed. build={BuildId} tenant={TenantId} status={ErrorType}", build.ItemId, tenantId, ex.GetType().Name);
         }
     }
 

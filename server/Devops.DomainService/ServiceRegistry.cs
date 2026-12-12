@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 using Blocks.Genesis.DataAccess;
@@ -56,6 +57,8 @@ public static class ServiceRegistry
         services.AddScoped<IDeploymentModeService, DeploymentModeService>();
         services.AddScoped<DeploymentFollowUps>();
         services.AddScoped<LogRetrievalService>();
+        // Build minutes to billing: nothing by default; the Worker registers the billing reporter.
+        services.TryAddSingleton<IBuildUsageReporter, NoOpBuildUsageReporter>();
         services.AddScoped<IMonitorProvisioningService, MonitorProvisioningService>();
         services.AddScoped<BuildService>();
         services.AddScoped<IBuildService, BuildService>();

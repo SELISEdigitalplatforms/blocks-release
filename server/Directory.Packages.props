@@ -20,5 +20,8 @@
 	<PackageVersion Include="xunit" Version="2.9.3" />
 	<PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
 	<PackageVersion Include="KubernetesClient" Version="17.0.14" />
+	<!-- Billing in-process (Worker only): usage reporting for finished builds. Built locally from blocks-billing until it is on a feed
+	     (see RestoreAdditionalProjectSources in Directory.Build.props). -->
+	<PackageVersion Include="SeliseBlocks.BillingDriver.OS" Version="1.0.2" />
   </ItemGroup>
 </Project>

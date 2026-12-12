@@ -9,5 +9,9 @@
          and will be ratcheted per the plan in CONTRIBUTING.md. -->
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
     <AnalysisLevel>latest-All</AnalysisLevel>
+
+    <!-- SeliseBlocks.BillingDriver.OS is not on a feed yet: restore it from a blocks-billing checkout next to this repo
+         (blocks-billing/artifacts/nuget) when there is one. -->
+    <RestoreAdditionalProjectSources Condition="Exists('$(MSBuildThisFileDirectory)../../blocks-billing/artifacts/nuget')">$(MSBuildThisFileDirectory)../../blocks-billing/artifacts/nuget</RestoreAdditionalProjectSources>
   </PropertyGroup>
 </Project>

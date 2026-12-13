@@ -10,7 +10,6 @@ import { useNavigate, useParams } from "react-router";
 
 import { BackIconButton } from "@/components/buttons";
 import ConfirmationModal from "@/components/confirmation-modal/confirmation-modal";
-import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button/copy-to-clipboard-button";
 import { Card, CardContent, CardHeader } from "@/components/ui-kits/card/card";
 import { Pagination } from "@/components/ui-kits/pagination/pagination";
 import { Dialog, DialogTrigger } from "@/components/ui-kits/dialog/dialog";
@@ -39,6 +38,7 @@ import {
 } from "@/cross-modules/deployment/hooks/use-github-info";
 import { DEPLOYMENT_OPTIONS_DETAILS } from "@blocks-deployment/models/deployment-settings";
 import { CustomDomainOnlyTarget } from "@blocks-deployment/components/deployment-details/shared/custom-domain-only-target";
+import { CustomDomainList } from "@blocks-deployment/components/deployment-details/shared/custom-domain-list";
 import { isCustomDomainOnly } from "@blocks-deployment/utils/custom-domain.utils";
 import type { IDeploymentStartResponse } from "@blocks-deployment/models/utils";
 import {
@@ -106,6 +106,8 @@ export interface IPipeline {
   defaultDeploymentUrl: string;
   customDeploymentURL?: string;
   customDeploymentUrl?: string | null;
+  /** Every custom domain the build carried, primary first. Absent on older builds. */
+  customDeploymentUrls?: string[] | null;
   /** The repository's setting when this build started. Absent on older builds, which deployed to both. */
   isCustomDomainOnly?: boolean;
 }
@@ -852,30 +854,11 @@ export default function RepoDetails() {
                         <p className="text-sm text-low-emphasis">
                           {t("REPO_DETAILS.CUSTOM_DEPLOYMENT_URL")}
                         </p>
-                        {repoDetails?.data?.repo?.customDeploymentUrl &&
-                        repoDetails?.data?.repo?.customDeploymentUrl !==
-                          "N/A" ? (
-                          <CopyToClipboardButton
-                            textToCopy={
-                              repoDetails?.data?.repo?.customDeploymentUrl
-                            }
-                            isHoverable={false}>
-                            <a
-                              href={
-                                repoDetails?.data?.repo?.customDeploymentUrl
-                              }
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="block truncate text-sm text-primary hover:underline"
-                              onClick={(e) => e.stopPropagation()}>
-                              {repoDetails?.data?.repo?.customDeploymentUrl}
-                            </a>
-                          </CopyToClipboardButton>
-                        ) : (
-                          <span className="block truncate text-sm">
-                            {t(REPO_DETAILS_NOT_AVAILABLE)}
-                          </span>
-                        )}
+                        <CustomDomainList
+                          target={repoDetails?.data?.repo}
+                          emptyText={t(REPO_DETAILS_NOT_AVAILABLE)}
+                          linkClassName="text-primary"
+                        />
                       </div>
                     </div>
 

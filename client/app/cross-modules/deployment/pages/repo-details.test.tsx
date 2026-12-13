@@ -1071,6 +1071,73 @@ describe("RepoDetails page", () => {
     });
   });
 
+  describe("custom domains", () => {
+    const renderWithRepo = (repoOverrides = {}, buildOverrides = {}) => {
+      vi.mocked(useGetRepoDetails).mockReturnValue({
+        data: {
+          data: {
+            repo: { ...baseRepo, ...repoOverrides },
+            build: [makeBuild(buildOverrides)],
+          },
+          isSuccess: true,
+        },
+        isLoading: false,
+        isError: false,
+        error: null,
+      } as never);
+      return renderWithProviders(<RepoDetails />, {
+        route: "/app/deployment/repo/r1?tab=details",
+        nuqs: true,
+      });
+    };
+
+    it("shows every custom domain as its own copyable link, in list order (H14, S3)", () => {
+      const domains = [
+        "https://a.example.com",
+        "https://b.example.com",
+        "https://c.example.com",
+      ];
+      renderWithRepo({ customDeploymentUrl: domains[0], customDeploymentUrls: domains });
+
+      expect(screen.getByText("Custom Deployment URLs")).toBeInTheDocument();
+      const list = screen.getByTestId("custom-domain-list");
+      const links = within(list).getAllByRole("link");
+      expect(links.map((link) => link.getAttribute("href"))).toEqual(domains);
+      expect(links.map((link) => link.textContent)).toEqual(domains);
+      expect(within(list).getAllByRole("button")).toHaveLength(domains.length);
+    });
+
+    it("shows the single custom domain of an older repository with no list (H15, S4)", () => {
+      renderWithRepo({ customDeploymentUrl: "https://legacy.example.com" });
+
+      const links = within(screen.getByTestId("custom-domain-list")).getAllByRole("link");
+      expect(links).toHaveLength(1);
+      expect(links[0]).toHaveAttribute("href", "https://legacy.example.com");
+    });
+
+    it("shows N/A when the repository has no custom domain (S1)", () => {
+      renderWithRepo({ customDeploymentUrl: "", customDeploymentUrls: [] });
+
+      expect(screen.queryByTestId("custom-domain-list")).not.toBeInTheDocument();
+      expect(screen.getByTestId("custom-domain-list-empty")).toHaveTextContent("N/A");
+    });
+
+    it("shows every domain and the custom-only target when the build deploys to its custom domains only (S5)", () => {
+      const domains = ["https://a.example.com", "https://b.example.com"];
+      renderWithRepo(
+        { customDeploymentUrl: domains[0], customDeploymentUrls: domains },
+        { customDeploymentUrl: domains[0], customDeploymentUrls: domains, isCustomDomainOnly: true },
+      );
+
+      expect(screen.getByText("Not deployed: custom domains only")).toBeInTheDocument();
+      expect(
+        within(screen.getByTestId("custom-domain-list"))
+          .getAllByRole("link")
+          .map((link) => link.getAttribute("href")),
+      ).toEqual(domains);
+    });
+  });
+
   describe("custom domain only", () => {
     const renderWithBuild = (buildOverrides = {}) => {
       vi.mocked(useGetRepoDetails).mockReturnValue({
@@ -1094,7 +1161,7 @@ describe("RepoDetails page", () => {
     it("shows the default domain as not deployed and names the custom domain in the delete dialog", () => {
       const { container } = renderWithBuild({ isCustomDomainOnly: true });
 
-      expect(screen.getByText("Not deployed: custom domain only")).toBeInTheDocument();
+      expect(screen.getByText("Not deployed: custom domains only")).toBeInTheDocument();
       expect(container.querySelector('a[href="https://app.dev"]')).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByTestId("delete-deployment-button"));
@@ -1106,7 +1173,7 @@ describe("RepoDetails page", () => {
     it("keeps the default domain live for a build that deployed to both", () => {
       const { container } = renderWithBuild();
 
-      expect(screen.queryByText("Not deployed: custom domain only")).not.toBeInTheDocument();
+      expect(screen.queryByText("Not deployed: custom domains only")).not.toBeInTheDocument();
       expect(container.querySelector('a[href="https://app.dev"]')).toBeInTheDocument();
     });
   });

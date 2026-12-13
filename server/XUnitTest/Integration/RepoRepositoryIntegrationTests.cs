@@ -12,6 +12,8 @@ using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using MongoDB.Bson;
+using MongoDB.Driver;
+using Devops.DomainService.Shared.Models;
 using Moq;
 using Xunit;
 
@@ -403,57 +405,279 @@ namespace XUnitTest.Integration
             (await CreateRepo().UpdateRepoGithubWebhookActive(Guid.NewGuid().ToString("N"), true)).Should().BeFalse();
         }
 
+        // ---- Custom domain reservations (RepoCustomDomains, root database) ----
+
+        private static RepoCustomDomain Row(string projectId, string repoId, string stored) => new()
+        {
+            ItemId = Guid.NewGuid().ToString("N"),
+            ProjectId = projectId,
+            RepoId = repoId,
+            ProjectEnv = "prod",
+            RepoUrl = "https://github.com/org/app",
+            CustomDeploymentDomain = stored
+        };
+
+        private static string UniqueHost(string prefix = "app") => $"{prefix}-{Guid.NewGuid():N}.example.com";
+
+        private IMongoCollection<RepoCustomDomain> Reservations => _fixture.Collection<RepoCustomDomain>("RepoCustomDomains");
+
+        private static void SetTenant(string tenantId) =>
+            BlocksContext.SetContext(BlocksContext.Create(
+                tenantId, new[] { "role" }, "user-1", true, "uri", "org",
+                DateTime.UtcNow.AddHours(1), "e@x.com", new[] { "perm" }, "octo",
+                "phone", "display", "oauth", tenantId));
+
+        // H2: rows go into the root RepoCustomDomains collection as given.
         [Fact]
-        public async Task UpsertAndGetRepoCustomDomains_RoundTrips()
+        public async Task InsertRepoCustomDomains_ThenFindOwnRows_RoundTrips()
         {
             var sut = CreateRepo();
             var projectId = Guid.NewGuid().ToString("N");
             var repoId = Guid.NewGuid().ToString("N");
-            var domain = new RepoCustomDomain
+            var other = Guid.NewGuid().ToString("N");
+            var host = UniqueHost();
+            await sut.InsertRepoCustomDomainsAsync([Row(projectId, repoId, "https://" + host), Row(projectId, other, "https://" + UniqueHost())]);
+
+            var own = await sut.FindRepoCustomDomainsAsync(projectId, [repoId], []);
+
+            own.Should().ContainSingle().Which.Should().BeEquivalentTo(new
             {
-                ItemId = Guid.NewGuid().ToString("N"),
                 ProjectId = projectId,
                 RepoId = repoId,
                 ProjectEnv = "prod",
-                CustomDeploymentDomain = "d-" + repoId + ".example.com"
-            };
-
-            var summary = await sut.UpsertRepoCustomDomainsAsync(new List<RepoCustomDomain> { domain });
-            summary.IsAcknowledged.Should().BeTrue();
-
-            var fetched = await sut.GetRepoCustomDomainsAsync(
-                new List<RepoWithDomain> { new() { RepoId = repoId } }, projectId);
-            fetched.Should().ContainSingle(d => d.RepoId == repoId);
+                RepoUrl = "https://github.com/org/app",
+                CustomDeploymentDomain = "https://" + host
+            });
         }
 
         [Fact]
-        public async Task GetRepoCustomDomainsAsync_EmptyIds_ReturnsEmpty()
-        {
-            var result = await CreateRepo().GetRepoCustomDomainsAsync(new List<RepoWithDomain> { new() { RepoId = "" } }, "p");
-            result.Should().BeEmpty();
-        }
-
-        [Fact]
-        public async Task GetRepoCustomDomainExists_DetectsConflict()
+        public async Task InsertAndDelete_EmptyInputs_AreNoOps()
         {
             var sut = CreateRepo();
-            var existingRepoId = Guid.NewGuid().ToString("N");
-            var domainName = "conflict-" + Guid.NewGuid().ToString("N") + ".example.com";
-            await sut.UpsertRepoCustomDomainsAsync(new List<RepoCustomDomain>
-            {
-                new() { ItemId = Guid.NewGuid().ToString("N"), RepoId = existingRepoId, CustomDeploymentDomain = domainName }
-            });
+            await sut.InsertRepoCustomDomainsAsync([]);
+            await sut.DeleteRepoCustomDomainsAsync([]);
+            (await sut.FindRepoCustomDomainsAsync("p", [], [])).Should().BeEmpty();
+        }
 
-            // A different repo requesting the same domain is a conflict.
-            var noConflictFree = await sut.GetRepoCustomDomainExists(new List<RepoWithDomain>
-            {
-                new() { RepoId = "other-repo", CustomDeploymentDomain = domainName }
-            });
-            noConflictFree.Should().BeFalse();
+        // C6, C22: a host matches its rows in every stored form, in any project, and nothing else.
+        [Fact]
+        public async Task FindRepoCustomDomains_ByHost_MatchesEveryStoredFormInAnyProject()
+        {
+            var sut = CreateRepo();
+            var host = UniqueHost();
+            var upper = host.ToUpperInvariant();
+            var variants = new[] { host, "https://" + host, "HTTPS://" + upper + "/", "https://" + host + ".", "http://" + host + "./" };
+            var rows = variants.Select(v => Row(Guid.NewGuid().ToString("N"), Guid.NewGuid().ToString("N"), v)).ToList();
+            var unrelated = Row(Guid.NewGuid().ToString("N"), "x", "https://sub." + host);
+            var lookalike = Row(Guid.NewGuid().ToString("N"), "y", "https://" + host + ".evil.com");
+            await sut.InsertRepoCustomDomainsAsync([.. rows, unrelated, lookalike]);
 
-            // Empty domains -> no conflict (true)
-            (await sut.GetRepoCustomDomainExists(new List<RepoWithDomain> { new() { RepoId = "r", CustomDeploymentDomain = "" } }))
-                .Should().BeTrue();
+            var found = await sut.FindRepoCustomDomainsAsync("some-project", [], [host]);
+
+            found.Select(r => r.ItemId).Should().BeEquivalentTo(rows.Select(r => r.ItemId));
+        }
+
+        [Fact]
+        public async Task FindRepoCustomDomains_OwnRowsOrHosts_InOneQuery()
+        {
+            var sut = CreateRepo();
+            var projectId = Guid.NewGuid().ToString("N");
+            var repoId = Guid.NewGuid().ToString("N");
+            var host = UniqueHost();
+            var own = Row(projectId, repoId, "https://" + UniqueHost());
+            var elsewhere = Row(Guid.NewGuid().ToString("N"), "other", "https://" + host);
+            var sameRepoIdOtherProject = Row(Guid.NewGuid().ToString("N"), repoId, "https://" + UniqueHost());
+            await sut.InsertRepoCustomDomainsAsync([own, elsewhere, sameRepoIdOtherProject]);
+
+            var found = await sut.FindRepoCustomDomainsAsync(projectId, [repoId], [host]);
+
+            found.Select(r => r.ItemId).Should().BeEquivalentTo([own.ItemId, elsewhere.ItemId]);
+        }
+
+        // H12/C17 data side: the usage lookup reads only the named project's rows.
+        [Fact]
+        public async Task FindRepoCustomDomainsByHost_OnlyThatProject_AnyStoredForm()
+        {
+            var sut = CreateRepo();
+            var projectId = Guid.NewGuid().ToString("N");
+            var host = UniqueHost();
+            var mine = Row(projectId, "r1", "HTTPS://" + host.ToUpperInvariant() + "/");
+            var mineLegacy = Row(projectId, "r2", host);
+            var otherProject = Row(Guid.NewGuid().ToString("N"), "r3", "https://" + host);
+            await sut.InsertRepoCustomDomainsAsync([mine, mineLegacy, otherProject]);
+
+            var found = await sut.FindRepoCustomDomainsByHostAsync(projectId, host);
+
+            found.Select(r => r.ItemId).Should().BeEquivalentTo([mine.ItemId, mineLegacy.ItemId]);
+        }
+
+        // H3: delete by row ids, leaving the rest.
+        [Fact]
+        public async Task DeleteRepoCustomDomains_DeletesOnlyTheGivenIds()
+        {
+            var sut = CreateRepo();
+            var projectId = Guid.NewGuid().ToString("N");
+            var keep = Row(projectId, "r1", "https://" + UniqueHost());
+            var drop1 = Row(projectId, "r1", "https://" + UniqueHost());
+            var drop2 = Row(projectId, "r1", "https://" + UniqueHost());
+            await sut.InsertRepoCustomDomainsAsync([keep, drop1, drop2]);
+
+            await sut.DeleteRepoCustomDomainsAsync([drop1.ItemId, drop2.ItemId]);
+
+            (await sut.FindRepoCustomDomainsAsync(projectId, ["r1"], [])).Select(r => r.ItemId).Should().Equal(keep.ItemId);
+        }
+
+        // H10: archiving frees the repository's rows in its project, and nobody else's.
+        [Fact]
+        public async Task ArchiveRepo_FreesOnlyThatRepositorysRowsInItsProject()
+        {
+            var sut = CreateRepo();
+            var repo = NewRepo();
+            await sut.SaveRepo(repo);
+            var projectId = repo.ProjectId;
+            var own1 = Row(projectId, repo.ItemId, "https://" + UniqueHost());
+            var own2 = Row(projectId, repo.ItemId, UniqueHost());
+            var sibling = Row(projectId, "sibling-repo", "https://" + UniqueHost());
+            var sameIdOtherProject = Row(Guid.NewGuid().ToString("N"), repo.ItemId, "https://" + UniqueHost());
+            await sut.InsertRepoCustomDomainsAsync([own1, own2, sibling, sameIdOtherProject]);
+
+            (await sut.ArchiveRepo(repo.ItemId, projectId)).Should().BeTrue();
+
+            var left = await Reservations.Find(r => r.ItemId == own1.ItemId || r.ItemId == own2.ItemId
+                                                    || r.ItemId == sibling.ItemId || r.ItemId == sameIdOtherProject.ItemId).ToListAsync();
+            left.Select(r => r.ItemId).Should().BeEquivalentTo([sibling.ItemId, sameIdOtherProject.ItemId]);
+        }
+
+        [Fact]
+        public async Task ArchiveRepo_ThroughTheProjectOverload_AlsoFreesTheRows()
+        {
+            var sut = CreateRepo();
+            var repo = NewRepo();
+            await sut.SaveRepo(repo);
+            var own = Row(repo.ProjectId, repo.ItemId, "https://" + UniqueHost());
+            await sut.InsertRepoCustomDomainsAsync([own]);
+
+            var project = new Tenant { TenantId = repo.ProjectId, DbConnectionString = "mongodb://unused", DBName = "unused", JwtTokenParameters = null! };
+            (await sut.ArchiveRepo(repo.ItemId, project)).Should().BeTrue();
+
+            (await Reservations.Find(r => r.ItemId == own.ItemId).AnyAsync()).Should().BeFalse();
+        }
+
+        [Fact]
+        public async Task ArchiveRepo_UnknownRepo_FreesNothing()
+        {
+            var sut = CreateRepo();
+            var projectId = Guid.NewGuid().ToString("N");
+            var row = Row(projectId, "never-saved", "https://" + UniqueHost());
+            await sut.InsertRepoCustomDomainsAsync([row]);
+
+            (await sut.ArchiveRepo("never-saved", projectId)).Should().BeFalse();
+
+            (await Reservations.Find(r => r.ItemId == row.ItemId).AnyAsync()).Should().BeTrue();
+        }
+
+        // A7: the archive already happened; a failing reservation delete is logged and the result stays true.
+        [Fact]
+        public async Task ArchiveRepo_ReservationDeleteFails_StillReturnsTrue_AndLogs()
+        {
+            var repo = NewRepo();
+            await CreateRepo().SaveRepo(repo);
+            var logger = new XUnitTest.TestDoubles.ListLogger<RepoRepository>();
+            var sut = new RepoRepository(new FailingRootProvider(_fixture.DbContextProvider, "root"), _config, logger,
+                new Mock<IBlocksSecret>().Object, new XUnitTest.TestDoubles.PassThroughReleaseDataAccess());
+
+            (await sut.ArchiveRepo(repo.ItemId, repo.ProjectId)).Should().BeTrue();
+
+            (await CreateRepo().GetRepo(repo.ItemId)).Should().BeNull("the archive itself was written");
+            logger.Entries.Should().ContainSingle(e => e.Level == LogLevel.Error && e.Message.Contains(repo.ItemId)
+                                                      && e.Exception is MongoException);
+        }
+
+        /// <summary>The real database for every tenant, except the root one, whose collections throw on every call.</summary>
+        private sealed class FailingRootProvider : IDbContextProvider
+        {
+            private readonly IDbContextProvider _inner;
+            private readonly string _rootId;
+
+            public FailingRootProvider(IDbContextProvider inner, string rootId) => (_inner, _rootId) = (inner, rootId);
+
+            public IMongoDatabase GetDatabase(string tenantId) => tenantId == _rootId ? Failing() : _inner.GetDatabase(tenantId);
+            public IMongoDatabase GetDatabase() => _inner.GetDatabase();
+            public IMongoDatabase GetDatabase(string connectionString, string databaseName, bool isCacheRefreshed = false) =>
+                _inner.GetDatabase(connectionString, databaseName, isCacheRefreshed);
+            public IMongoCollection<T> GetCollection<T>(string collectionName) => _inner.GetCollection<T>(collectionName);
+            public IMongoCollection<T> GetCollection<T>(string tenantId, string collectionName) => _inner.GetCollection<T>(tenantId, collectionName);
+
+            private static IMongoDatabase Failing()
+            {
+                var collection = new Mock<IMongoCollection<RepoCustomDomain>>();
+                collection.Setup(c => c.DeleteManyAsync(It.IsAny<FilterDefinition<RepoCustomDomain>>(), It.IsAny<System.Threading.CancellationToken>()))
+                    .ThrowsAsync(new MongoException("root database unavailable"));
+                var database = new Mock<IMongoDatabase>();
+                database.Setup(d => d.GetCollection<RepoCustomDomain>(It.IsAny<string>(), It.IsAny<MongoCollectionSettings>())).Returns(collection.Object);
+                return database.Object;
+            }
+        }
+
+        // H1, H4 on MongoDB: the Genesis 4.7.0 list field round-trips, with the primary mirrored.
+        [Fact]
+        public async Task UpdateRepoCustomDomains_RoundTripsTheListAndMirrorsThePrimary()
+        {
+            var sut = CreateRepo();
+            var repo = NewRepo();
+            repo.CustomDeploymentUrl = "https://legacy.example.com";
+            repo.IsCustomDomainOnly = true;
+            await sut.SaveRepo(repo);
+            SetTenant(repo.ProjectId);
+            try
+            {
+                var result = await sut.UpdateRepoCustomDomainsAsync(repo.ItemId, ["https://app.selise.club", "https://app.townsquare11.com"]);
+
+                result.Should().BeEquivalentTo(new BulkOperationSummary { RequestedCount = 1, MatchedCount = 1, ModifiedCount = 1, IsAcknowledged = true });
+                var stored = await sut.GetRepo(repo.ItemId);
+                stored.CustomDeploymentUrls.Should().Equal("https://app.selise.club", "https://app.townsquare11.com");
+                stored.CustomDeploymentUrl.Should().Be("https://app.selise.club");
+                stored.IsCustomDomainOnly.Should().BeTrue("the flag is only reset when the list becomes empty");
+                var raw = await _fixture.Collection<BsonDocument>("Repos").Find(new BsonDocument("_id", repo.ItemId)).FirstAsync();
+                raw["CustomDeploymentUrls"].AsBsonArray.Select(v => v.AsString).Should().Equal("https://app.selise.club", "https://app.townsquare11.com");
+
+                // H4, example 6: an empty list clears the primary and the custom-only flag.
+                (await sut.UpdateRepoCustomDomainsAsync(repo.ItemId, [])).ModifiedCount.Should().Be(1);
+                stored = await sut.GetRepo(repo.ItemId);
+                stored.CustomDeploymentUrls.Should().BeEmpty();
+                stored.CustomDeploymentUrl.Should().BeNull();
+                stored.IsCustomDomainOnly.Should().BeFalse();
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+        }
+
+        [Fact]
+        public async Task UpdateRepoCustomDomains_AnotherProjectOrArchived_MatchesNothing()
+        {
+            var sut = CreateRepo();
+            var repo = NewRepo();
+            await sut.SaveRepo(repo);
+            var archived = NewRepo(repo.ProjectId);
+            await sut.SaveRepo(archived);
+            await Archive(sut, archived);
+            try
+            {
+                SetTenant(Guid.NewGuid().ToString("N"));
+                (await sut.UpdateRepoCustomDomainsAsync(repo.ItemId, ["https://a.example.com"])).MatchedCount.Should().Be(0);
+
+                SetTenant(repo.ProjectId);
+                (await sut.UpdateRepoCustomDomainsAsync(archived.ItemId, ["https://a.example.com"])).MatchedCount.Should().Be(0);
+                (await sut.UpdateRepoCustomDomainsAsync("no-such-repo", ["https://a.example.com"])).MatchedCount.Should().Be(0);
+            }
+            finally
+            {
+                BlocksContext.ClearContext();
+            }
+
+            (await sut.GetRepo(repo.ItemId)).CustomDeploymentUrls.Should().BeNullOrEmpty();
         }
 
         [Fact]

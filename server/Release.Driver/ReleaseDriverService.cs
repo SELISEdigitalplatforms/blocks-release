@@ -2,11 +2,13 @@ using Blocks.Genesis.Entities.Release;
 using Blocks.Genesis;
 using Devops.DomainService.Deployment.Entities;
 using Devops.DomainService.Deployment.Interfaces;
+using Devops.DomainService.Deployment.Models;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.VersionControlSystems.Interfaces;
 using Devops.DomainService.VersionControlSystems.Models.Request;
 using System.Net;
+using Microsoft.Extensions.Logging;
 
 namespace ReleaseDriver
 {
@@ -17,14 +19,20 @@ namespace ReleaseDriver
         private readonly IVersionControlService _githubService;
         private readonly IBuildService _buildService;
         private readonly TestReportService _testReportService;
+        private readonly IRepoCustomDomainService _customDomains;
+        private readonly ILogger<ReleaseDriverService> _logger;
 
         public ReleaseDriverService(
             IAuthService authService,
             IRepoRepository repoRepository,
             IVersionControlService githubService,
             IBuildService buildService,
-            TestReportService testReportService)
+            TestReportService testReportService,
+            IRepoCustomDomainService customDomains,
+            ILogger<ReleaseDriverService> logger)
         {
+            _customDomains = customDomains;
+            _logger = logger;
             _authService = authService;
             _repoRepository = repoRepository;
             _githubService = githubService;
@@ -224,6 +232,42 @@ namespace ReleaseDriver
         {
             var response = await _buildService.UpdateRepoDomain(request);
             return MapResponse(response);
+        }
+
+        public async Task<BaseApiResponse> GetCustomDomainUsageAsync(string projectId, string domain)
+        {
+            var host = CustomDomainHost.Normalize(domain);
+            if (string.IsNullOrWhiteSpace(projectId) || !CustomDomainHost.IsValid(host))
+            {
+                return new BaseApiResponse
+                {
+                    IsSuccess = false,
+                    Message = "A project id and a valid domain are required.",
+                    StatusCode = HttpStatusCode.BadRequest
+                };
+            }
+
+            try
+            {
+                var usage = await _customDomains.GetUsageAsync(projectId.Trim(), host);
+                return new BaseApiResponse
+                {
+                    IsSuccess = true,
+                    StatusCode = HttpStatusCode.OK,
+                    Data = new CustomDomainUsage { InUse = usage.InUse, RepoId = usage.RepoId, RepoName = usage.RepoName }
+                };
+            }
+            catch (Exception ex)
+            {
+                // Logged here, never returned: the text can name databases and hosts.
+                _logger.LogError(ex, "Checking which repository uses a custom domain failed for project {ProjectId}.", projectId);
+                return new BaseApiResponse
+                {
+                    IsSuccess = false,
+                    Message = "Couldn't check whether a repository uses this domain.",
+                    StatusCode = HttpStatusCode.InternalServerError
+                };
+            }
         }
 
         private static BaseApiResponse MapResponse(Devops.DomainService.Shared.Entities.BaseApiResponse? response)

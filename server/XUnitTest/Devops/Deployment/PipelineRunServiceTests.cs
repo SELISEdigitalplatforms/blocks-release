@@ -883,6 +883,62 @@ namespace XUnitTest.Devops.Deployment
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
+        private string ParamOfSubmittedPipelineRun(string param)
+        {
+            var spec = (_submittedPipelineRun as IDictionary<string, object>)?["spec"] as IDictionary<object, object>;
+            var paramList = spec?["params"] as IList<object>;
+            return paramList!.OfType<IDictionary<object, object>>()
+                .Where(item => item.TryGetValue("name", out var name) && name?.ToString() == param)
+                .Select(item => item["value"]?.ToString())
+                .FirstOrDefault();
+        }
+
+        // H6, H7, H8 at deploy start, example 2/3: every custom domain reaches Tekton's `domains` param.
+        [Theory]
+        [InlineData(false, "r1.p.slsblx.com,app.selise.club,app.townsquare11.com")]
+        [InlineData(true, "app.selise.club,app.townsquare11.com")]
+        public async Task CreateNamespaceAsync_PassesEveryCustomDomain(bool customOnly, string expected)
+        {
+            SetContext(userId: "user-1");
+            _tokenRepository.Setup(t => t.getToken("user-1")).ReturnsAsync("gh-token");
+            SetupCreateCustomObject(new Dictionary<string, object> { ["metadata"] = "created" });
+            var repo = NewRepo();
+            repo.DefaultDeploymentUrl = "https://r1.p.slsblx.com";
+            repo.CustomDeploymentUrl = "https://app.selise.club";
+            repo.CustomDeploymentUrls = ["https://app.selise.club", "APP.townsquare11.com."];
+            repo.IsCustomDomainOnly = customOnly;
+
+            (await Service().CreateNamespaceAsync(repo)).Item4.Should().BeNull();
+
+            ParamOfSubmittedPipelineRun("domains").Should().Be(expected);
+        }
+
+        // H8, C14: a repository written before the list existed deploys on its single domain, as before.
+        [Fact]
+        public async Task CreateNamespaceAsync_LegacySingleDomain_IsUsedAsBefore()
+        {
+            SetContext(userId: "user-1");
+            _tokenRepository.Setup(t => t.getToken("user-1")).ReturnsAsync("gh-token");
+            SetupCreateCustomObject(new Dictionary<string, object> { ["metadata"] = "created" });
+
+            await Service().CreateNamespaceAsync(NewRepo());
+
+            ParamOfSubmittedPipelineRun("domains").Should().Be("app.example.com,custom.example.com");
+        }
+
+        // C19 / P3: deploy start works from the repository it is handed. The service has no repository
+        // dependency at all, so building `domains` cannot add a database read.
+        [Fact]
+        public void PipelineRunService_HasNoRepositoryDependency()
+        {
+            typeof(PipelineRunService).GetConstructors()
+                .SelectMany(c => c.GetParameters())
+                .Select(p => p.ParameterType)
+                .Should().NotContain(t => t == typeof(global::Devops.DomainService.Deployment.Interfaces.IRepoRepository)
+                                          || t == typeof(global::Devops.DomainService.Deployment.Interfaces.IRepoCustomDomainService)
+                                          || t == typeof(global::Devops.DomainService.Deployment.Interfaces.ITenantLookupRepository));
+        }
+
         [Fact]
         public async Task CreateNamespaceAsync_SubmitFails_ReturnsAllNulls()
         {

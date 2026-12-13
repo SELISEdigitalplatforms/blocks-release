@@ -151,30 +151,27 @@ test.describe("SAST tab New Code / Overall Code (#209)", () => {
     await test.step("[Positive] New Code selected by default with Example 1 numbers (H3)", async () => {
       await openSastTab(page, sastDetailsHappy);
       await expect(page.getByRole("tab", { name: "New Code" })).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible({
+        timeout: 30_000,
+      });
       await expect(page.getByText("Quality Gate")).toBeVisible();
       await expect(page.getByText("Passed").first()).toBeVisible();
       await expect(page.getByRole("tab", { name: "New Code" })).toHaveAttribute(
         "data-state",
         "active",
       );
-      await expect(
-        page.getByText(/New code: Since August 10, 2026/),
-      ).toBeVisible();
+      await expect(page.getByText(/New code: Since August 10, 2026/)).toBeVisible();
       await expect(page.getByTestId("sast-stat-new-issues")).toContainText("69");
     });
 
     await test.step("[Positive] Overall Code shows Reliability 13 with C (H4/H5)", async () => {
       await page.getByRole("tab", { name: "Overall Code" }).click();
-      await expect(
-        page.getByRole("tab", { name: "Overall Code" }),
-      ).toHaveAttribute("data-state", "active");
-      await expect(
-        page.getByTestId("sast-stat-overall-reliability"),
-      ).toContainText("13");
-      await expect(
-        page.getByTestId("sast-rating-overall-reliability"),
-      ).toHaveText("C");
+      await expect(page.getByRole("tab", { name: "Overall Code" })).toHaveAttribute(
+        "data-state",
+        "active",
+      );
+      await expect(page.getByTestId("sast-stat-overall-reliability")).toContainText("13");
+      await expect(page.getByTestId("sast-rating-overall-reliability")).toHaveText("C");
     });
 
     await test.step("[Critical] details null shows Data Processing (C1)", async () => {
@@ -243,9 +240,7 @@ const issueBreakdown = {
 };
 
 test.describe("SAST tab Quality Gate conditions (#210 Phase 2)", () => {
-  test("failed conditions, Failed badges, severity rows, and Data Processing", async ({
-    page,
-  }) => {
+  test("failed conditions, Failed badges, severity rows, and Data Processing", async ({ page }) => {
     test.setTimeout(180_000);
 
     await test.step("[Positive] Failed gate shows conditions and badges (H3/H4/H6)", async () => {
@@ -347,7 +342,13 @@ async function openSastTabWithSavedReport(
   await expect(page.getByRole("button", { name: "SAST" })).toBeVisible({ timeout: 30_000 });
 }
 
-const pendingSast = { type: "SAST", status: "Pending", details: null, qualityGate: null, issueBreakdown: null };
+const pendingSast = {
+  type: "SAST",
+  status: "Pending",
+  details: null,
+  qualityGate: null,
+  issueBreakdown: null,
+};
 
 const readySast = {
   type: "SAST",
@@ -367,7 +368,11 @@ test.describe("SAST tab saved report states (#255)", () => {
     let requests = 0;
 
     await page.clock.install();
-    await openSastTabWithSavedReport(page, () => report, () => requests++);
+    await openSastTabWithSavedReport(
+      page,
+      () => report,
+      () => requests++,
+    );
 
     await test.step("[Positive] Pending shows the Data Processing card as a status (H10)", async () => {
       const card = page.getByRole("status").filter({ hasText: "Data Processing" });
@@ -391,7 +396,9 @@ test.describe("SAST tab saved report states (#255)", () => {
     await test.step("[Positive] Pending → Ready shows results and the caption, polling stops (H11)", async () => {
       report = readySast;
       await page.clock.fastForward(30_000);
-      await expect(page.getByText(/^Scanned Oct 28, 2026 at \d{2}:\d{2} · commit 0123456$/)).toBeVisible({ timeout: 10_000 });
+      await expect(
+        page.getByText(/^Scanned Oct 28, 2026 at \d{2}:\d{2} · commit 0123456$/),
+      ).toBeVisible({ timeout: 10_000 });
       await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
       await expect(page.getByRole("status").filter({ hasText: "Data Processing" })).toHaveCount(0);
 
@@ -431,7 +438,9 @@ test.describe("SAST tab saved report states (#255)", () => {
         issueBreakdown: null,
       }));
       await expect(page.getByText("Results not captured")).toBeVisible({ timeout: 30_000 });
-      await expect(page.getByText("SonarQube results were not available after 4 attempts.")).toBeVisible();
+      await expect(
+        page.getByText("SonarQube results were not available after 4 attempts."),
+      ).toBeVisible();
       await expect(page.getByTestId("report-unavailable-icon")).toHaveClass(/text-red-600/);
       await expect(page.getByRole("button", { name: /View in SonarQube/ })).toBeVisible();
     });

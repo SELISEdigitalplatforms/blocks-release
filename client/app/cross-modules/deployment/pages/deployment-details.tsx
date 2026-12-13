@@ -35,6 +35,8 @@ export interface IDeploymentPageData {
   repoUrl: string;
   defaultDeploymentUrl: string;
   customDeploymentUrl: string | null;
+  /** Every custom domain the build carried, primary first. Absent on older builds. */
+  customDeploymentUrls?: string[] | null;
   /** The repository's setting when this build started. Absent on older builds, which deployed to both. */
   isCustomDomainOnly?: boolean;
   commit: string | null;

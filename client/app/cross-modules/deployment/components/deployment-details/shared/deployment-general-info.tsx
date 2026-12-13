@@ -8,6 +8,7 @@ import { CopyToClipboardButton } from "@/components/copy-to-clipboard-button/cop
 import { Skeleton } from "@/components/ui-kits/skeleton/skeleton";
 import { isCustomDomainOnly } from "@blocks-deployment/utils/custom-domain.utils";
 import { CustomDomainOnlyTarget } from "./custom-domain-only-target";
+import { CustomDomainList } from "./custom-domain-list";
 
 interface DeploymentGeneralInfoProps {
   buildId?: string;
@@ -32,14 +33,12 @@ const DeploymentGeneralInfo = ({
   let deploymentStatus = "";
   let deploymentDate = "";
   let defaultDeploymentURL = "";
-  let customDeploymentURL = "";
 
   const latestBuild = { itemId: buildId };
 
   if (isSuccess && cardData) {
     selectedRepoURL = cardData?.repoUrl;
     defaultDeploymentURL = cardData?.defaultDeploymentUrl || "N/A";
-    customDeploymentURL = cardData?.customDeploymentUrl || "N/A";
     deploymentStatus = cardData?.status;
     deploymentDate = cardData?.createdDate;
   }
@@ -152,26 +151,12 @@ const DeploymentGeneralInfo = ({
             <p className="mb-2 text-sm font-medium text-medium-emphasis">
               {t("GENERAL_INFO.CUSTOM_DEPLOYMENT_URL")}
             </p>
-            {customDeploymentURL && customDeploymentURL !== "N/A" ? (
-              <CopyToClipboardButton
-                textToCopy={customDeploymentURL}
-                isHoverable={false}>
-                <a
-                  href={customDeploymentURL}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block truncate text-sm text-blue-600 hover:underline"
-                  onClick={(e) => e.stopPropagation()}>
-                  {customDeploymentURL}
-                </a>
-              </CopyToClipboardButton>
-            ) : (
-              <span className="block truncate text-sm font-medium">
-                {!customDeploymentURL || customDeploymentURL === "N/A"
-                  ? notAvailable
-                  : customDeploymentURL}
-              </span>
-            )}
+            <CustomDomainList
+              target={cardData}
+              emptyText={notAvailable}
+              linkClassName="text-blue-600"
+              emptyClassName="font-medium"
+            />
           </div>
         </div>
 

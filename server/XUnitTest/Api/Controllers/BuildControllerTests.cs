@@ -202,21 +202,15 @@ namespace XUnitTest.Api.Controllers
                 "tenant", new[] { "role" }, "user", true, "uri", "org",
                 DateTime.UtcNow.AddHours(1), "e@x.com", new[] { "perm" }, "octo",
                 "phone", "display", "oauth", "tenant"));
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>()))
-              .ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>()))
-              .ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>()))
-              .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
+            _f.ArrangeCustomDomainSave("tenant", new Repo { ItemId = "r1", ProjectId = "tenant" }, ["https://d.example.com"]);
 
             var response = await CreateController().RepoDomainUpdateRequest(new RepoDomainUpdateRequest
             {
                 ProjectEnv = "prod",
-                repoWithDomains = new List<RepoWithDomain>()
+                repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomains = ["d.example.com"] } }
             });
             response.IsSuccess.Should().BeTrue();
+            response.Message.Should().Be("Modified: 1 repository custom domains");
         }
 
         [Fact]

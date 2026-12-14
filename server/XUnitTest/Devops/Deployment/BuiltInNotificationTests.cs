@@ -255,15 +255,23 @@ namespace XUnitTest.Devops.Deployment
 
         // ---- 45 custom domain ----
 
+        private static RepoDomainUpdateRequest OneDomain(string domain = "d.example.com") => new()
+        {
+            ProjectEnv = "prod",
+            repoWithDomains = new List<RepoWithDomain> { new() { RepoId = "r1", CustomDeploymentDomain = domain } }
+        };
+
+        private void GivenCustomDomainSave() =>
+            _f.ArrangeCustomDomainSave(Tenant, new Repo { ItemId = "r1", ProjectId = Tenant }, ["https://d.example.com"]);
+
         [Fact]
         public async Task CustomDomain_WriteNotAcknowledged_SendsToRequester()
         {
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>())).ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
+            GivenCustomDomainSave();
+            _f.RepoRepo.Setup(r => r.UpdateRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+                .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
 
-            await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest { ProjectEnv = "prod", repoWithDomains = new List<RepoWithDomain>() });
+            await _f.BuildService().UpdateRepoDomain(OneDomain());
 
             var s = _sent.Single();
             s.Config.Should().Be("release-custom-domain-failed");
@@ -272,13 +280,35 @@ namespace XUnitTest.Devops.Deployment
         }
 
         [Fact]
+        public async Task CustomDomain_WriteThrows_SendsToRequester()
+        {
+            GivenCustomDomainSave();
+            _f.RepoRepo.Setup(r => r.InsertRepoCustomDomainsAsync(It.IsAny<IReadOnlyCollection<RepoCustomDomain>>()))
+                .ThrowsAsync(new InvalidOperationException("db down"));
+
+            await _f.BuildService().UpdateRepoDomain(OneDomain());
+
+            _sent.Single().Config.Should().Be("release-custom-domain-failed");
+        }
+
+        [Fact]
         public async Task CustomDomain_Success_SendsNothing()
         {
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>())).ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = true });
-            await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest { ProjectEnv = "prod", repoWithDomains = new List<RepoWithDomain>() });
+            GivenCustomDomainSave();
+            var result = await _f.BuildService().UpdateRepoDomain(OneDomain());
+            result.IsSuccess.Should().BeTrue();
+            _sent.Should().BeEmpty();
+        }
+
+        // Refusals are answered, not notified (spec §6.5).
+        [Theory]
+        [InlineData("not valid")]        // D1, validator
+        [InlineData("other.example.com")] // D4, not verified
+        public async Task CustomDomain_Refusal_SendsNothing(string domain)
+        {
+            GivenCustomDomainSave();
+            var result = await _f.BuildService().UpdateRepoDomain(OneDomain(domain));
+            result.Message.Should().Be("Custom domains not saved.");
             _sent.Should().BeEmpty();
         }
 
@@ -286,12 +316,12 @@ namespace XUnitTest.Devops.Deployment
         public async Task CustomDomain_NotifierFailure_DoesNotChangeTheResult()
         {
             NotifierThrows();
-            _f.DomainValidator.Setup(v => v.ValidateAsync(It.IsAny<RepoDomainUpdateRequest>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ValidationResult());
-            _f.RepoRepo.Setup(r => r.GetRepoCustomDomainsAsync(It.IsAny<List<RepoWithDomain>>(), It.IsAny<string>())).ReturnsAsync(new List<RepoCustomDomain>());
-            _f.RepoRepo.Setup(r => r.UpsertRepoCustomDomainsAsync(It.IsAny<List<RepoCustomDomain>>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-            _f.RepoRepo.Setup(r => r.UpdateRepoDomain(It.IsAny<RepoDomainUpdateRequest>())).ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
-            var result = await _f.BuildService().UpdateRepoDomain(new RepoDomainUpdateRequest { ProjectEnv = "prod", repoWithDomains = new List<RepoWithDomain>() });
+            GivenCustomDomainSave();
+            _f.RepoRepo.Setup(r => r.UpdateRepoCustomDomainsAsync(It.IsAny<string>(), It.IsAny<IReadOnlyList<string>>()))
+                .ReturnsAsync(new BulkOperationSummary { IsAcknowledged = false });
+            var result = await _f.BuildService().UpdateRepoDomain(OneDomain());
             result.Message.Should().Be("Something went wrong.");
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
         }
 
         // ---- 46 code analysis ----

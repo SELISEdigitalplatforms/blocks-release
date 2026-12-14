@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { renderWithProviders } from "@/test-utils/test-providers/render";
 import DeploymentGeneralInfo from "./shared/deployment-general-info";
@@ -37,12 +37,57 @@ describe("DeploymentGeneralInfo", () => {
         buildId="b1"
       />,
     );
-    expect(screen.getByText("Not deployed: custom domain only")).toBeInTheDocument();
+    expect(screen.getByText("Not deployed: custom domains only")).toBeInTheDocument();
     expect(screen.getByText("https://app.dev").closest("a")).toBeNull();
     expect(screen.getByText("https://app.custom").closest("a")).toHaveAttribute(
       "href",
       "https://app.custom",
     );
+  });
+
+  it("shows every custom domain the build carried as its own link, in list order (H9 display, H14)", () => {
+    const domains = ["https://a.example.com", "https://b.example.com", "https://c.example.com"];
+    renderWithProviders(
+      <DeploymentGeneralInfo
+        cardData={
+          {
+            ...(cardData as object),
+            customDeploymentUrl: domains[0],
+            customDeploymentUrls: domains,
+          } as never
+        }
+        isSuccess
+        buildId="b1"
+      />,
+    );
+    expect(screen.getByText("Custom Deployment URLs")).toBeInTheDocument();
+    const list = screen.getByTestId("custom-domain-list");
+    expect(
+      within(list)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual(domains);
+    expect(within(list).getAllByRole("button")).toHaveLength(domains.length);
+  });
+
+  it("shows the single custom domain of an older build with no list (H15)", () => {
+    renderWithProviders(
+      <DeploymentGeneralInfo cardData={cardData} isSuccess buildId="b1" />,
+    );
+    const links = within(screen.getByTestId("custom-domain-list")).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://app.custom");
+  });
+
+  it("shows N/A when the build has no custom domain (S1)", () => {
+    renderWithProviders(
+      <DeploymentGeneralInfo
+        cardData={{ ...(cardData as object), customDeploymentUrl: null } as never}
+        isSuccess
+        buildId="b1"
+      />,
+    );
+    expect(screen.getByTestId("custom-domain-list-empty")).toHaveTextContent("N/A");
   });
 
   it("renders the loading skeleton", () => {

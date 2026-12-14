@@ -60,6 +60,8 @@ public static class ServiceRegistry
         services.AddScoped<BuildService>();
         services.AddScoped<IBuildService, BuildService>();
         services.AddScoped<IDeploymentTeardownService, DeploymentTeardownService>();
+        // Scoped: it reads the request's tenant and uses the transient repositories, so it must not outlive a request.
+        services.AddScoped<IRepoCustomDomainService, RepoCustomDomainService>();
 
         // Scoped, like the secrets package's own services: they read the request-scoped
         // BlocksContext, so a singleton would capture the first caller's tenant and serve that

@@ -31,6 +31,12 @@ export const RELEASE_FEATURES = [
     enabled: true,
     spec: "tests/02-deployment/webhook-mode-responses.spec.ts",
   },
+  {
+    id: "custom-domains",
+    name: "Release – multiple custom domains display (#304)",
+    enabled: true,
+    spec: "tests/02-deployment/custom-domains-display.spec.ts",
+  },
 ];
 
 export function resolveEnabledFeatures() {

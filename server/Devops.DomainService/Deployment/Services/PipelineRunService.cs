@@ -1,4 +1,5 @@
 ﻿using Blocks.Genesis.Entities.Release;
+using Devops.DomainService.Deployment.Models;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -218,7 +219,7 @@ namespace Devops.DomainService.Deployment.Services
                     .setImageReference(buildImageName)
                     .setAppName($"{formattedProjectName}-{formattedBranchName}-{formattedRepoName}")
                     .setParamNamespace(blocksUserId, repo.RepoUrl)
-                    .setDomain(repo.DefaultDeploymentUrl, repo.CustomDeploymentUrl, repo.IsCustomDomainOnly)
+                    .setDomain(repo.DefaultDeploymentUrl, CustomDomainHost.StoredUrls(repo), repo.IsCustomDomainOnly)
                     .setRepoUrl(repo.RepoUrl)
                     .setBranchName(repo.Branch)
                     .setAccessToken(accessToken)

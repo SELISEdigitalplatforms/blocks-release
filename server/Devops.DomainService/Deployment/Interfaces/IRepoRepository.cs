@@ -42,12 +42,29 @@ public interface IRepoRepository
     public Task<bool> ArchiveRepo(string repoId, Tenant project);
     public Task<IReadOnlyList<RepoWithBuildsResponse>> GetReposWithBuildsAsync(string projectId);
     public Task<DeploySettings> GetDeploySettings(string hostingProviderId, string regionId, string machineConfigId);
-    /// <summary>Checks the domains against the Repo schema's validation rules before anything is written; throws when one is refused.</summary>
-    public Task<List<RepoWithDomain>> CheckRepoDomainsAsync(RepoDomainUpdateRequest request);
-    public Task<BulkOperationSummary> UpdateRepoDomain(RepoDomainUpdateRequest repowithdomain);
-    public Task<List<RepoCustomDomain>> GetRepoCustomDomainsAsync(List<RepoWithDomain> domains, string pojectId);
-    public Task<bool> GetRepoCustomDomainExists(List<RepoWithDomain> domains);
-    public Task<BulkOperationSummary> UpsertRepoCustomDomainsAsync(List<RepoCustomDomain> repoCustomDomains);
+    /// <summary>Whether the edit policy lets the caller change this repository at all (false: denied).</summary>
+    public Task<bool> CanEditRepoAsync(string repoId);
+    /// <summary>
+    /// Checks one custom domain (stored form) against CustomDeploymentUrl's validation rules before anything is
+    /// written; throws <see cref="Blocks.Genesis.DataAccess.Rules.DataValidationException"/> when a rule refuses it.
+    /// </summary>
+    public Task CheckRepoCustomDomainAsync(string customDeploymentUrl);
+    /// <summary>
+    /// Sets the repository's custom domains: the list, its first entry as CustomDeploymentUrl (null when empty) and,
+    /// when the list is empty, IsCustomDomainOnly false. Matches ItemId, the caller's project, not archived and the
+    /// edit policy; MatchedCount 0 means nothing was written.
+    /// </summary>
+    public Task<BulkOperationSummary> UpdateRepoCustomDomainsAsync(string repoId, IReadOnlyList<string> customDeploymentUrls);
+    /// <summary>
+    /// One query on the root RepoCustomDomains reservations: every row of <paramref name="repoIds"/> in
+    /// <paramref name="projectId"/>, plus every row in any project whose stored domain is one of <paramref name="hosts"/>
+    /// in any stored form.
+    /// </summary>
+    public Task<List<RepoCustomDomain>> FindRepoCustomDomainsAsync(string projectId, IReadOnlyCollection<string> repoIds, IReadOnlyCollection<string> hosts);
+    /// <summary>The reservation rows of <paramref name="projectId"/> whose stored domain is <paramref name="host"/> in any stored form.</summary>
+    public Task<List<RepoCustomDomain>> FindRepoCustomDomainsByHostAsync(string projectId, string host);
+    public Task InsertRepoCustomDomainsAsync(IReadOnlyCollection<RepoCustomDomain> rows);
+    public Task DeleteRepoCustomDomainsAsync(IReadOnlyCollection<string> itemIds);
     public Task<List<string>> GetProjectPeopleList(string tenantId);
     public Task<bool> UpdateRepoDependencyTrackProjectUuid(string repoId, string dependencyTrackProjectUuid, string tenantId);
     public Task<bool> UpdateRepoSecretStoreItemId(string repoId, string secretStoreItemId, string tenantId);

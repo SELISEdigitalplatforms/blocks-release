@@ -3,6 +3,7 @@ import {
   fireEvent,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "@/test-utils/test-providers/render";
@@ -104,6 +105,57 @@ describe("RepoCards", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows every custom domain as its own copyable link, in list order (H14, S3)", () => {
+    renderWithProviders(
+      <RepoCards
+        repo={{
+          ...repo,
+          customDeploymentUrl: "https://a.example.com",
+          customDeploymentUrls: [
+            "https://a.example.com",
+            "https://b.example.com",
+            "https://c.example.com",
+          ],
+        }}
+      />,
+      { route: "/app/deployment" },
+    );
+    expect(screen.getByText("Custom Deployment URLs")).toBeInTheDocument();
+    const links = within(screen.getByTestId("custom-domain-list")).getAllByRole("link");
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "https://a.example.com",
+      "https://b.example.com",
+      "https://c.example.com",
+    ]);
+    expect(links.map((link) => link.textContent)).toEqual([
+      "https://a.example.com",
+      "https://b.example.com",
+      "https://c.example.com",
+    ]);
+    // One copy button per domain.
+    expect(
+      within(screen.getByTestId("custom-domain-list")).getAllByRole("button"),
+    ).toHaveLength(3);
+  });
+
+  it("shows the single custom domain of an older repository with no list (H15, S4)", () => {
+    renderWithProviders(
+      <RepoCards repo={{ ...repo, customDeploymentUrl: "https://legacy.example.com" }} />,
+      { route: "/app/deployment" },
+    );
+    const links = within(screen.getByTestId("custom-domain-list")).getAllByRole("link");
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "https://legacy.example.com");
+  });
+
+  it("shows N/A when the repository has no custom domain (S1)", () => {
+    renderWithProviders(<RepoCards repo={{ ...repo, customDeploymentUrls: [] }} />, {
+      route: "/app/deployment",
+    });
+    expect(screen.queryByTestId("custom-domain-list")).not.toBeInTheDocument();
+    expect(screen.getByTestId("custom-domain-list-empty")).toHaveTextContent("N/A");
+  });
+
   it("shows the default domain as not deployed when the repository deploys to its custom domain only", () => {
     renderWithProviders(
       <RepoCards
@@ -118,7 +170,7 @@ describe("RepoCards", () => {
     expect(screen.getByTestId("custom-domain-only-target")).toHaveTextContent(
       "https://app.dev",
     );
-    expect(screen.getByText("Not deployed: custom domain only")).toBeInTheDocument();
+    expect(screen.getByText("Not deployed: custom domains only")).toBeInTheDocument();
     expect(screen.getByText("https://app.dev").closest("a")).toBeNull();
   });
 

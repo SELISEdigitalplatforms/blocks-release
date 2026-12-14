@@ -9,7 +9,6 @@ using Devops.DomainService.Deployment.Models.Response;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Entities;
 using Devops.DomainService.Deployment.Interfaces;
-using FluentValidation;
 using Devops.DomainService.VersionControlSystems.Interfaces;
 
 namespace Devops.DomainService.Deployment.Services;
@@ -19,18 +18,15 @@ public class VcsRepositoryService
     private readonly ILogger<VcsRepositoryService> _logger;
     private readonly IBuildRepository _buildRepository;
     private readonly IRepoRepository _repoRepository;
-    private readonly IValidator<RepoDomainUpdateRequest> _repoDomainUpdateRequestValidator;
     
     public VcsRepositoryService(
                         ILogger<VcsRepositoryService> logger,
                         IBuildRepository buildRepository,
-                        IRepoRepository repoRepository,
-                        IValidator<RepoDomainUpdateRequest> repoDomainUpdateRequestValidator)
+                        IRepoRepository repoRepository)
     {
         _logger = logger;
         _buildRepository = buildRepository;
         _repoRepository = repoRepository;
-        _repoDomainUpdateRequestValidator = repoDomainUpdateRequestValidator;
     }
 
     
@@ -106,108 +102,6 @@ public class VcsRepositoryService
             Message = "Repository not found.",
             StatusCode = HttpStatusCode.BadRequest
         };
-    }
-    public async Task<BaseApiResponse> UpdateRepoDomain(RepoDomainUpdateRequest request)
-    {
-        try
-        {
-            var validationResult = await _repoDomainUpdateRequestValidator.ValidateAsync(request);
-
-            if (!validationResult.IsValid)
-            {
-                return new BuildResponse
-                {
-                    IsSuccess = false,
-                    Errors = validationResult.Errors.ToDictionary(e => string.IsNullOrWhiteSpace(e.PropertyName) ? "validation_error" : e.PropertyName, e => e.ErrorMessage)
-                };
-            }
-
-            List<RepoCustomDomain> repoCustomDomains = new List<RepoCustomDomain>();
-
-            repoCustomDomains = await TransformToRepoCustomDomains(request);
-            // Rules on the repo's domain first, so a refused domain leaves no custom-domain record behind.
-            await _repoRepository.CheckRepoDomainsAsync(request);
-            var saveresult = await _repoRepository.UpsertRepoCustomDomainsAsync(repoCustomDomains);
-
-            var bulkUpdateResult = await _repoRepository.UpdateRepoDomain(request);
-            if (saveresult.IsAcknowledged && bulkUpdateResult.IsAcknowledged)
-            {
-                return new BuildResponse
-                {
-                    IsSuccess = true,
-                    Message = $"Modified: {bulkUpdateResult.ModifiedCount} repository custom domains",
-                    StatusCode = HttpStatusCode.OK
-                };
-            }
-            return new BuildResponse
-            {
-                IsSuccess = false,
-                Message = "Something went wrong.",
-                StatusCode = HttpStatusCode.OK
-            };
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError($"Failed to update repository domains for {ex.Message}");
-            return new BuildResponse
-            {
-                IsSuccess = false,
-                Message = ex.Message,
-                StatusCode = HttpStatusCode.BadRequest
-            };
-        }
-
-    }
-
-    public async Task<List<RepoCustomDomain>> TransformToRepoCustomDomains(RepoDomainUpdateRequest request)
-    {
-        var result = new List<RepoCustomDomain>();
-        try
-        {
-
-            var projectId = BlocksContext.GetContext()?.TenantId;
-            if (request?.repoWithDomains == null || string.IsNullOrWhiteSpace(projectId))
-                return result;
-
-            var existingDomains = await _repoRepository.GetRepoCustomDomainsAsync(request.repoWithDomains, projectId);
-
-            foreach (var repo in request.repoWithDomains)
-            {
-                if (string.IsNullOrWhiteSpace(repo.RepoId) || string.IsNullOrWhiteSpace(repo.CustomDeploymentDomain))
-                    continue;
-
-                var existing = existingDomains.FirstOrDefault(e =>
-                    e.RepoId == repo.RepoId &&
-                    e.ProjectId == projectId &&
-                    e.ProjectEnv == request.ProjectEnv
-                );
-
-                if (existing != null)
-                {
-                    existing.CustomDeploymentDomain = repo.CustomDeploymentDomain;
-                    result.Add(existing);
-                }
-                else
-                {
-                    var domainEntry = new RepoCustomDomain
-                    {
-                        ItemId = Guid.NewGuid().ToString(),
-                        ProjectId = projectId,
-                        ProjectEnv = request.ProjectEnv,
-                        RepoId = repo.RepoId,
-                        RepoUrl = repo.RepoUrl,
-                        CustomDeploymentDomain = repo.CustomDeploymentDomain
-                    };
-                    result.Add(domainEntry);
-                }
-
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError($"Failed to update repository for {ex.Message}");
-        }
-        return result;
     }
 
 }

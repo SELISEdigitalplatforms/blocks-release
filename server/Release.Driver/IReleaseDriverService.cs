@@ -95,5 +95,17 @@ namespace ReleaseDriver
         /// <param name="request">The repositories and custom domains to update.</param>
         /// <returns>A response indicating success or failure of the update.</returns>
         Task<BaseApiResponse> UpdateRepoDomainAsync(RepoDomainUpdateRequest request);
+
+        /// <summary>
+        /// Tells which repository of a project uses a custom domain, so the caller can refuse to delete a domain
+        /// that still serves an app. Reads only that project's repositories; archived repositories never count.
+        /// </summary>
+        /// <param name="projectId">The project (tenant) id.</param>
+        /// <param name="domain">The domain, in any form (<c>https://Host/</c>, <c>host</c>, ...).</param>
+        /// <returns>
+        /// 200 with a <see cref="CustomDomainUsage"/> in <c>Data</c>; 400 when the project id is blank or the domain is
+        /// not a valid host name; 500 when the lookup fails.
+        /// </returns>
+        Task<BaseApiResponse> GetCustomDomainUsageAsync(string projectId, string domain);
     }
 }

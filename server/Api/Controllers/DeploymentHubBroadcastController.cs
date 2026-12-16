@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Blocks.Genesis;
 using Devops.DomainService.Deployment.Interfaces;
+using Devops.DomainService.Deployment.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,20 +17,23 @@ namespace Api.Controllers;
 [Route("[controller]")]
 public class DeploymentHubBroadcastController : ControllerBase
 {
-    private const string SecretHeader = "X-Internal-Secret";
+    private const string SecretHeader = DeploymentHubSecret.HeaderName;
 
     private readonly IDeploymentHubService _deploymentHubService;
     private readonly IConfiguration _configuration;
     private readonly ILogger<DeploymentHubBroadcastController> _logger;
+    private readonly IBlocksSecret? _blocksSecret;
 
     public DeploymentHubBroadcastController(
         IDeploymentHubService deploymentHubService,
         IConfiguration configuration,
-        ILogger<DeploymentHubBroadcastController> logger)
+        ILogger<DeploymentHubBroadcastController> logger,
+        IBlocksSecret? blocksSecret = null)
     {
         _deploymentHubService = deploymentHubService;
         _configuration = configuration;
         _logger = logger;
+        _blocksSecret = blocksSecret;
     }
 
     [HttpPost("broadcast")]
@@ -36,10 +41,9 @@ public class DeploymentHubBroadcastController : ControllerBase
         [FromHeader(Name = SecretHeader)] string? secret,
         [FromBody] BroadcastRequest request)
     {
-        var expected = _configuration["InternalHubSecret"] ?? _configuration["RootTenantId"];
-        if (string.IsNullOrWhiteSpace(expected) ||
-            string.IsNullOrWhiteSpace(secret) ||
-            !string.Equals(secret, expected, StringComparison.Ordinal))
+        // Never RootTenantId: it is public, so anyone could broadcast to connected clients.
+        var expected = DeploymentHubSecret.Resolve(_configuration, _blocksSecret);
+        if (!DeploymentHubSecret.Matches(secret, expected))
         {
             _logger.LogWarning("[DeploymentHub] Rejected broadcast: missing or invalid {Header}.", SecretHeader);
             return Unauthorized();

@@ -81,10 +81,24 @@ namespace XUnitTest.Devops.Deployment
             var sut = CreateService(new Dictionary<string, string>
             {
                 ["DeploymentApiBaseUrl"] = "https://api.example.com",
-                ["RootTenantId"] = "root"
+                ["InternalHubSecret"] = "secret"
             });
             await sut.SendBuildLogAsync(new { log = "x" }, new[] { "u1" });
             handler.Calls.Should().Be(1);
+        }
+
+        [Fact]
+        public async Task SendBuildLogAsync_OnlyRootTenantId_DropsWithoutHttpCall()
+        {
+            // RootTenantId is public; it must never be sent as the broadcast secret.
+            var handler = SetupClient(HttpStatusCode.OK);
+            var sut = CreateService(new Dictionary<string, string>
+            {
+                ["DeploymentApiBaseUrl"] = "https://api.example.com",
+                ["RootTenantId"] = "root"
+            });
+            await sut.SendBuildLogAsync(new { log = "x" }, new[] { "u1" });
+            handler.Calls.Should().Be(0);
         }
 
         [Fact]

@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using Blocks.Genesis;
 using Devops.DomainService.Deployment.Interfaces;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -14,20 +15,23 @@ namespace Devops.DomainService.Deployment.Services
     {
         private const string HttpClientName = "deployment-hub";
         private const string BroadcastPath = "/api/DeploymentHubBroadcast/broadcast";
-        private const string SecretHeader = "X-Internal-Secret";
+        private const string SecretHeader = DeploymentHubSecret.HeaderName;
 
         private readonly IHttpClientFactory _httpClientFactory;
         private readonly IConfiguration _configuration;
         private readonly ILogger<HttpDeploymentHubService> _logger;
+        private readonly IBlocksSecret? _blocksSecret;
 
         public HttpDeploymentHubService(
             IHttpClientFactory httpClientFactory,
             IConfiguration configuration,
-            ILogger<HttpDeploymentHubService> logger)
+            ILogger<HttpDeploymentHubService> logger,
+            IBlocksSecret? blocksSecret = null)
         {
             _httpClientFactory = httpClientFactory;
             _configuration = configuration;
             _logger = logger;
+            _blocksSecret = blocksSecret;
         }
 
         public async Task SendBuildLogAsync(object payload, IReadOnlyCollection<string>? userIds = null)
@@ -39,10 +43,10 @@ namespace Devops.DomainService.Deployment.Services
                 return;
             }
 
-            var secret = _configuration["InternalHubSecret"] ?? _configuration["RootTenantId"];
+            var secret = DeploymentHubSecret.Resolve(_configuration, _blocksSecret);
             if (string.IsNullOrWhiteSpace(secret))
             {
-                _logger.LogWarning("[DeploymentHub] InternalHubSecret/RootTenantId is not configured; dropping notification.");
+                _logger.LogWarning("[DeploymentHub] Neither InternalHubSecret nor the database connection string is available; dropping notification.");
                 return;
             }
 

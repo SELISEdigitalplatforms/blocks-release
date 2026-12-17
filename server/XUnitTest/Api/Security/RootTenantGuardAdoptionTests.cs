@@ -108,13 +108,16 @@ public sealed class RootTenantGuardAdoptionTests : IDisposable
         reached.Should().BeTrue();
     }
 
-    [Theory]
-    [InlineData("DeploymentHubBroadcastController.Broadcast")] // [AllowAnonymous]: the worker's hub broadcast
-    public async Task An_anonymous_endpoint_is_left_alone(string action)
+    [Fact]
+    public void No_Release_endpoint_is_marked_AllowAnonymous()
     {
-        var (_, _, reached) = await RunGuardAsync(action, PlainRoot());
-
-        reached.Should().BeTrue();
+        // [AllowAnonymous] is the only thing the guard leaves alone. The one such endpoint, the internal
+        // DeploymentHub broadcast, was removed with the unused deployment hub.
+        Controllers()
+            .SelectMany(c => Actions(c)
+                .Where(a => MetadataOf(c, a).OfType<IAllowAnonymous>().Any())
+                .Select(a => $"{c.Name}.{a.Name}"))
+            .Should().BeEmpty("an anonymous endpoint would skip both sign-in and the root tenant guard");
     }
 
     // ---------- the real guard on a real action's metadata ----------

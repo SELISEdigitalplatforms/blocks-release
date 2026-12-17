@@ -51,7 +51,7 @@ namespace XUnitTest.Devops.Deployment
 
         private NotificationService Create() =>
             new(NullLogger<NotificationService>.Instance, _crypto.Object, _tenants.Object, _config, _http.Object,
-                new Mock<IDeploymentHubService>().Object, _publisher.Object);
+                _publisher.Object);
 
         private static Dictionary<string, object> Payload() => NotificationService.BuildPayload("e", "T", "D", true, ("repoId", "r1"))!;
 

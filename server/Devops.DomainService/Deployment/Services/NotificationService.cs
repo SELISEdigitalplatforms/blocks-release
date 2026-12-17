@@ -17,7 +17,6 @@ namespace Devops.DomainService.Deployment.Services
         private readonly ITenants _tenants;
         private readonly IConfiguration _configuration;
         private readonly IHttpHelperServices _httpHelperServices;
-        private readonly IDeploymentHubService _deploymentHubService;
         private readonly INotificationPublisher _publisher;
 
         public NotificationService(
@@ -26,7 +25,6 @@ namespace Devops.DomainService.Deployment.Services
                                    ITenants tenants,
                                    IConfiguration configuration,
                                    IHttpHelperServices httpHelperServices,
-                                   IDeploymentHubService deploymentHubService,
                                    INotificationPublisher publisher)
         {
             _logger = logger;
@@ -34,7 +32,6 @@ namespace Devops.DomainService.Deployment.Services
             _tenants = tenants;
             _configuration = configuration;
             _httpHelperServices = httpHelperServices;
-            _deploymentHubService = deploymentHubService;
             _publisher = publisher;
         }
 

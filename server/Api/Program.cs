@@ -1,8 +1,6 @@
-using BlocksTemplate.Api.Hubs;
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Devops.DomainService;
-using Devops.DomainService.Deployment.Interfaces;
 using Devops.DomainService.Shared.Utilities;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -58,16 +56,7 @@ ApplyFrontendRuntimeSettings(builder.Configuration, wwwrootPath);
 // config section (see ConfigureApiEnv -> ConfigureServices -> ConfigureMiddleware),
 // mirroring the blocks-idp setup. No manual AddBlocksSwagger call is needed here.
 
-services.AddSignalR().AddJsonProtocol(options =>
-{
-    options.PayloadSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-});
-
 services.RegisterApplicationServices(cloudBuildSecret);
-
-// Replace the Null implementation registered by the domain service with the
-// real SignalR-backed hub service so notifications actually reach connected clients.
-services.AddSingleton<IDeploymentHubService, DeploymentHubService>();
 
 var app = builder.Build();
 
@@ -76,8 +65,6 @@ var app = builder.Build();
 var contentSecurityPolicy = Api.Security.ContentSecurityPolicy.Build(app.Configuration);
 app.UseMiddleware<Api.Middleware.SecurityHeadersMiddleware>(
     contentSecurityPolicy, Api.Security.StyleNonce.CreateWithRandomKey());
-
-app.MapHub<DeploymentLogHub>("/deploymentHub");
 
 // The SPA shell carries the response's style nonce (meta[name=csp-nonce]), so it is rendered
 // rather than sent verbatim. Read after ApplyFrontendRuntimeSettings filled the runtime

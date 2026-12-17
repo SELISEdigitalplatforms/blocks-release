@@ -4,6 +4,7 @@ using Devops.DomainService;
 using Devops.DomainService.Shared.Utilities;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
+using Api.Security;
 
 var serviceName = "blocks-release-api";
 var vaultType = ResolveVaultType();
@@ -12,6 +13,8 @@ var cloudBuildSecret = await CloudBuildSecret.ProcessBlocksSecret(vaultType);
 var builder = WebApplication.CreateBuilder(args);
 ApplicationConfigurations.ConfigureApiEnv(builder, args);
 builder.Configuration.AddKeyValueConfiguration(secret, "blocks-secret-release");
+// Root tenant guard mode from the key-value store document or appsettings; a pod environment variable still wins.
+RootTenantGuardModeSetting.Apply(builder.Configuration);
 
 ApplicationConfigurations.ConfigureServices(builder.Services, CloudBuildConstants.GetApiMessageConfiguration(secret.MessageConnectionString));
 

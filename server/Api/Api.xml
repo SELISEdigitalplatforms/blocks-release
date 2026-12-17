@@ -1,0 +1,208 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Api</name>
+    </assembly>
+    <members>
+        <member name="M:Api.Controllers.GithubController.GetCredential">
+            <summary>
+            The calling user's git credential for HTTPS push/fetch — what
+            `blocks git push` and Studio's post-run push authenticate with.
+            404 when GitHub isn't connected, so the CLI can distinguish "connect
+            GitHub" from a genuine failure. Never logged; the body is the token.
+            </summary>
+        </member>
+        <member name="M:Api.Controllers.GithubController.CreateRepo(Devops.DomainService.VersionControlSystems.Models.Request.CreateRepositoryRequest)">
+            <summary>Creates a GitHub repository for a project that has none yet — see <see cref="T:Devops.DomainService.VersionControlSystems.Models.Request.CreateRepositoryRequest"/>.</summary>
+        </member>
+        <member name="T:Api.Controllers.RepoSecretController">
+            <summary>
+            Manages the secret key/value set attached to a repository.
+            </summary>
+            <remarks>
+            Routing and envelopes only. Every rule - validation, tenant scope, status, audit - lives in
+            <see cref="T:Devops.DomainService.Deployment.Interfaces.IRepoSecretService"/> and the secrets package beneath it, and domain failures reach
+            the client through <c>SecretExceptionFilter</c> rather than through try/catch here.
+            <para>
+            Every action is keyed on a repository id. None accepts a secret id, so a caller cannot address
+            a secret that does not belong to a repository their tenant can see.
+            </para>
+            </remarks>
+        </member>
+        <member name="M:Api.Controllers.RepoSecretController.Save(Devops.DomainService.Deployment.Models.Request.RepoSecretSaveRequest,System.Threading.CancellationToken)">
+            <summary>Creates or replaces the repository's whole secret set.</summary>
+        </member>
+        <member name="M:Api.Controllers.RepoSecretController.Get(System.String,System.Threading.CancellationToken)">
+            <summary>Metadata only. Never returns a value or a key name.</summary>
+        </member>
+        <member name="M:Api.Controllers.RepoSecretController.Value(System.String,System.Threading.CancellationToken)">
+            <summary>Reads the plaintext set. Audited server-side on every call.</summary>
+        </member>
+        <member name="M:Api.Controllers.RepoSecretController.Unlock(Devops.DomainService.Deployment.Models.Request.RepoSecretIdRequest,System.Threading.CancellationToken)">
+            <summary>Unlocks. Shares the manage permission - lock and unlock are one capability.</summary>
+        </member>
+        <member name="M:Api.Controllers.RepoSecretController.Delete(System.String,System.Threading.CancellationToken)">
+            <summary>Soft-deletes. The vault value is retained so restore works.</summary>
+        </member>
+        <member name="T:Api.Middleware.DataValidationExceptionFilter">
+            <summary>
+            A save refused by a system schema's validation rules (IReleaseDataAccess PrepareWriteAsync / CheckUpdateAsync)
+            is the caller's mistake, not a server error: 400 with one message per property, the field's path as key.
+            </summary>
+        </member>
+        <member name="T:Api.Middleware.SecurityHeadersMiddleware">
+            <summary>
+            Browser security headers (ZAP DAST bar). Env bootstrap via /runtime-config.js
+            so CSP can keep script-src 'self' without unsafe-inline. The policy itself is built from
+            configuration once at startup -- see <see cref="T:Api.Security.ContentSecurityPolicy"/>; only its
+            style nonce varies per response (<see cref="T:Api.Security.StyleNonce"/>).
+            </summary>
+        </member>
+        <member name="F:Api.Middleware.SecurityHeadersMiddleware.StyleNonceItemKey">
+            <summary><see cref="P:Microsoft.AspNetCore.Http.HttpContext.Items"/> key for the response's style nonce.</summary>
+        </member>
+        <member name="M:Api.Middleware.SecurityHeadersMiddleware.#ctor(Microsoft.AspNetCore.Http.RequestDelegate,System.String,Api.Security.StyleNonce)">
+            <summary>Creates the middleware with the policy built at startup and the nonce source.</summary>
+        </member>
+        <member name="M:Api.Middleware.SecurityHeadersMiddleware.InvokeAsync(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>Sets the headers now and again when the response starts.</summary>
+        </member>
+        <member name="M:Api.Middleware.SecurityHeadersMiddleware.Apply(Microsoft.AspNetCore.Http.HttpContext,System.String)">
+            <summary>Writes the browser security headers; a header already set by the endpoint wins.</summary>
+        </member>
+        <member name="T:Api.Security.ContentSecurityPolicy">
+            <summary>
+            Builds the SPA's Content-Security-Policy from configuration.
+            <para>
+            Same pattern as blocks-monitor, blocks-iam and blocks-os
+            (<c>server/Api/Security/ContentSecurityPolicy.cs</c>). The origins come from the
+            <c>FrontendRuntime</c> section that fills /runtime-config.js, so the policy follows the
+            environment the host runs in. The first release policy (#211, reverted in 97bca1e) hardcoded
+            <c>dev-*</c> hosts, which would have blocked stg and prod from calling their own IAM.
+            </para>
+            </summary>
+        </member>
+        <member name="F:Api.Security.ContentSecurityPolicy.ConnectOriginKeys">
+            <summary>
+            <c>FrontendRuntime</c> keys holding an origin the SPA makes requests to. Anything not
+            derivable from these (a CDN, a third-party service) goes in <c>Csp:ExtraConnectSrc</c> /
+            <c>Csp:ExtraImgSrc</c> rather than back into code.
+            </summary>
+        </member>
+        <member name="F:Api.Security.ContentSecurityPolicy.WebSocketOriginKeys">
+            <summary>
+            Origins the SPA opens a WebSocket to. A CSP source is scheme-sensitive, so
+            <c>https://host</c> does not permit <c>wss://host</c>. The deployment hub is
+            same-origin and covered by <c>'self'</c>; the notification hub lives on logic, which is served by the os host
+            once <c>BLOCKS_LOGIC_BASE_URL</c> is removed (genesis-os <c>getMergedAreaBaseUrl</c>).
+            </summary>
+        </member>
+        <member name="F:Api.Security.ContentSecurityPolicy.FormActionOriginKeys">
+            <summary>Where a login POST may be sent: the identity host and the portal.</summary>
+        </member>
+        <member name="F:Api.Security.ContentSecurityPolicy.StyleNoncePlaceholder">
+            <summary>
+            Stands in for the style nonce (see <see cref="T:Api.Security.StyleNonce"/>): in the policy built at
+            startup and in the built index.html (meta[name=csp-nonce]). Replaced on every response.
+            </summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.WithStyleNonce(System.String,System.String)">
+            <summary>The policy for one response, with the placeholder swapped for its nonce.</summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.RenderIndex(System.String,System.String)">
+            <summary>The SPA shell for one response, carrying the same nonce as its header.</summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.Build(Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>The policy for the environment this host is configured for.</summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.BuildPolicy(System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.IEnumerable{System.String})">
+            <summary>The policy itself, separated from configuration so it can be asserted directly.</summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.Normalize(System.Collections.Generic.IEnumerable{System.String})">
+            <summary>Reduce configured values to distinct, sorted origins.</summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.ToOrigin(System.String)">
+            <summary>
+            A CSP source is an origin, so any path, query or trailing slash is dropped. A value that
+            is not an absolute http(s)/ws(s) URL is ignored rather than emitted verbatim, so a
+            malformed secret cannot inject a directive.
+            </summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.ToWebSocketOrigin(System.String)">
+            <summary>
+            The wss origin a browser uses to open a socket to an https host, or null. Plain http and
+            ws hosts get no socket allowance: an unencrypted socket would carry the session token and
+            notification payloads in clear text.
+            </summary>
+        </member>
+        <member name="M:Api.Security.ContentSecurityPolicy.Split(System.String)">
+            <summary>Space- or comma-separated list, for origins no runtime key describes.</summary>
+        </member>
+        <member name="T:Api.Security.RootTenantGuardModeSetting">
+            <summary>
+            Lets configuration set the Genesis root tenant guard mode (<c>Off</c>, <c>Audit</c> or <c>Enforce</c>).
+            <para>
+            Genesis reads the mode only from the <c>RootTenantGuardMode</c> environment variable. This copies
+            <c>RootTenantGuardMode</c> from configuration (appsettings or the service's key-value store document) into that
+            variable, so the mode can be set per environment there. A variable that is already set wins, so the pod
+            environment stays an override. Call it after the key-value store document is added to configuration and before
+            the app is built; the mode is read once, at startup.
+            </para>
+            </summary>
+        </member>
+        <member name="F:Api.Security.RootTenantGuardModeSetting.Key">
+            <summary>The configuration key, the same name as the environment variable Genesis reads.</summary>
+        </member>
+        <member name="M:Api.Security.RootTenantGuardModeSetting.Apply(Microsoft.Extensions.Configuration.IConfiguration,System.Func{System.String,System.String},System.Action{System.String,System.String})">
+            <summary>
+            Copies the configured mode into the environment variable when that variable is not set.
+            Returns the value copied, or <c>null</c> when nothing was copied.
+            </summary>
+        </member>
+        <member name="T:Api.Security.StyleNonce">
+            <summary>
+            The CSP style nonce for a browser.
+            <para>
+            A fresh nonce on every response changes the HTML body on every request, and a scanner
+            comparing two responses for the same page (ZAP rule 10104, User Agent Fuzzer) then reports
+            every page. So the nonce is derived from a random per-browser seed held in an HttpOnly
+            cookie, keyed with a secret that never leaves the process. The same browser gets the same
+            shell; another browser, or the same one after the cookie expires, gets a different nonce.
+            A page cannot read the seed, and the nonce itself is hidden from CSS and the DOM.
+            </para>
+            </summary>
+        </member>
+        <member name="F:Api.Security.StyleNonce.SeedCookieName">
+            <summary>Host-only, Secure, HttpOnly cookie carrying the per-browser seed.</summary>
+        </member>
+        <member name="F:Api.Security.StyleNonce.SeedLifetime">
+            <summary>The seed is rotated by expiry, which also rotates the nonce.</summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.CreateWithRandomKey">
+            <summary>A process-local key: every response from this process uses it.</summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.NewSeed">
+            <summary>A new random seed, base64url without padding (cookie-safe).</summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.IsValidSeed(System.String)">
+            <summary>True for a value <see cref="M:Api.Security.StyleNonce.NewSeed"/> could have produced.</summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.For(System.String)">
+            <summary>The nonce for a seed: 128 bits of HMAC-SHA256(key, seed), base64.</summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.ForRequest(Microsoft.AspNetCore.Http.HttpContext)">
+            <summary>
+            The nonce for one response. A request without a valid seed that may render the SPA shell
+            gets a new seed cookie; API calls and static files get a throwaway nonce and no cookie.
+            </summary>
+        </member>
+        <member name="M:Api.Security.StyleNonce.MayServeShell(System.String)">
+            <summary>True for "/index.html" and extension-less paths outside /api (SPA routes).</summary>
+        </member>
+        <member name="T:Program">
+            <summary>
+            Auto-generated public partial Program class for top-level statement apps.
+            </summary>
+        </member>
+    </members>
+</doc>

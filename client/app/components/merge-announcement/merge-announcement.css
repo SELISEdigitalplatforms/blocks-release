@@ -14,3 +14,15 @@ html[data-merge-banner] .fixed.left-0.right-0.top-0 {
 html[data-merge-banner] .h-screen {
   height: calc(100vh - var(--merge-banner-height, 0px));
 }
+
+/* genesis-os platform banners (since genesis-os 4.5.5) stack above this banner and move the same
+   header and h-screen elements by their own height (--platform-banner-height) with rules of the
+   same specificity, so one offset replaced the other and the console header sat under the banners
+   (its buttons could not be clicked). While both are on screen, offset by both heights. */
+html[data-merge-banner][data-platform-banners] .fixed.left-0.right-0.top-0 {
+  top: calc(var(--platform-banner-height, 0px) + var(--merge-banner-height, 0px));
+}
+
+html[data-merge-banner][data-platform-banners] .h-screen {
+  height: calc(100vh - var(--platform-banner-height, 0px) - var(--merge-banner-height, 0px));
+}

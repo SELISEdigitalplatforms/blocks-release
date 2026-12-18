@@ -1,4 +1,4 @@
-import { Page, expect, test } from "@playwright/test";
+import { Locator, Page, expect, test } from "@playwright/test";
 import { e2eBaseUrl, e2eOsBaseUrl, e2eProjectId } from "./env";
 import { ensureAuthenticated, ensureAuthenticatedOnCurrentOrigin } from "./login-helper";
 
@@ -207,6 +207,24 @@ async function openProjectById(page: Page, projectId: string) {
   return { projectName, dashboardUrl: page.url(), itemId: projectId };
 }
 
+const CONSOLE_PATH = /\/app\/console\/?$/i;
+
+/** Click a console card button until the page navigates away from the console. */
+async function clickUntilConsoleLeft(page: Page, button: Locator): Promise<boolean> {
+  for (let click = 0; click < 3; click++) {
+    if (!CONSOLE_PATH.test(new URL(page.url()).pathname)) return true;
+    await button.click({ timeout: 10_000 }).catch(() => undefined);
+    const left = await page
+      .waitForURL((url) => !CONSOLE_PATH.test(url.pathname), { timeout: 10_000 })
+      .then(
+        () => true,
+        () => false,
+      );
+    if (left) return true;
+  }
+  return false;
+}
+
 export async function openNamedProjectDashboard(
   page: Page,
   projectName: string,
@@ -226,7 +244,15 @@ export async function openNamedProjectDashboard(
     const card = await waitForProjectCard(page, projectName, "release");
     const envButton = card.getByRole("button", { name: ENV_BUTTON }).first();
     await expect(envButton).toBeVisible({ timeout: 10_000 });
-    await envButton.click({ force: true });
+    // The console can paint the card before its click handler is ready, so a click
+    // is sometimes lost. Wait for the URL to leave the console, and click again if it
+    // does not; otherwise the still-current console URL reads as a bounce.
+    if (!(await clickUntilConsoleLeft(page, envButton))) {
+      if (attempt === 2) {
+        throw new Error(`Clicking the "${projectName}" card never left the console`);
+      }
+      continue;
+    }
 
     try {
       await waitForReleaseDashboardReady(page, projectName);

@@ -41,8 +41,6 @@ IHostBuilder CreateHostBuilder(string[] args) =>
             // is first built, so the variable has to be present in the worker's environment.
             services.AddBlocksSecrets();
 
-            services.AddSingleton<IDeploymentHubService, HttpDeploymentHubService>();
-
             services.AddSingleton<IConsumer<PostBuildQueue>, PostBuildConsumer>();
             services.AddSingleton<IConsumer<LogNotificationQueue>, LogNotificationConsumer>();
             services.AddSingleton<IConsumer<ProjectDeleteQueue>, ProjectDeleteConsumer>();

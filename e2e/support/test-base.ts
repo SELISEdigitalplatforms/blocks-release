@@ -40,7 +40,13 @@ export const test = base.extend<{ platformBannerDialogsSeen: void; pauseAfterEac
   platformBannerDialogsSeen: [
     async ({ page }, use) => {
       await page.route(PLATFORM_BANNERS_GET_ACTIVE, async (route) => {
-        const response = await route.fetch();
+        // A banner poll can still be in flight when the test ends and the page closes;
+        // then fetch rejects. Let such a request go unanswered instead of failing the worker.
+        const response = await route.fetch().catch(() => null);
+        if (!response) {
+          await route.continue().catch(() => undefined);
+          return;
+        }
         const body = (await response.json().catch(() => null)) as { banners?: unknown } | null;
         const banners: ActiveBanner[] = Array.isArray(body?.banners) ? body.banners : [];
         const opened = banners
@@ -56,9 +62,10 @@ export const test = base.extend<{ platformBannerDialogsSeen: void; pauseAfterEac
             }, opened)
             .catch(() => undefined);
         }
-        await route.fulfill({ response });
+        await route.fulfill({ response }).catch(() => undefined);
       });
       await use();
+      await page.unrouteAll({ behavior: "ignoreErrors" });
     },
     { auto: true },
   ],

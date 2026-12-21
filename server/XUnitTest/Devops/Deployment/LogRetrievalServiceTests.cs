@@ -7,6 +7,7 @@ using Devops.DomainService.Deployment.Entities;
 using Devops.DomainService.Deployment.Models.Dtos;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Models.Response;
+using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.Shared.Utilities;
 using FluentAssertions;
 using Moq;
@@ -213,6 +214,115 @@ namespace XUnitTest.Devops.Deployment
             _f.Notification.Verify(n => n.NotifyPipeLineLogData(
                 It.IsAny<BuildEventResponse>(), It.IsAny<List<string>>(),
                 It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        }
+
+        // ---- a step waiting for room on the build cluster ----
+
+        private List<BuildEventResponse> CaptureStoredEvents(Build build)
+        {
+            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync(build);
+            _f.RepoRepo.Setup(r => r.GetProjectPeopleList("tenant-1")).ReturnsAsync(new List<string>());
+            _f.Notification
+                .Setup(n => n.NotifyPipeLineLogData(
+                    It.IsAny<BuildEventResponse>(), It.IsAny<List<string>>(),
+                    It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()))
+                .ReturnsAsync(true);
+
+            var stored = new List<BuildEventResponse>();
+            _f.BuildRepo
+                .Setup(b => b.UpdateBuildEvents("run-1", It.IsAny<List<BuildEventResponse>>(), It.IsAny<string>(), It.IsAny<string>(), "tenant-1"))
+                .Callback<string, List<BuildEventResponse>, string, string, string>((_, events, _, _, _) =>
+                {
+                    stored.Clear();
+                    stored.AddRange(events);
+                })
+                .Returns(Task.CompletedTask);
+            return stored;
+        }
+
+        [Theory]
+        [InlineData("ExceededNodeResources", "Waiting for a free build node")]
+        [InlineData("ExceededResourceQuota", "Waiting for build capacity")]
+        [InlineData("Pending", "Waiting for this step to start")]
+        public async Task MergeStepsPerTaskAsync_WaitingTaskWithoutLogs_ShowsWhatItWaitsForAsItsLog(string status, string expected)
+        {
+            var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
+            var stored = CaptureStoredEvents(build);
+
+            // The pod is not scheduled yet: no TaskRun pod, so no steps at all.
+            var logs = new Dictionary<string, TaskLogs>
+            {
+                ["build-push"] = new TaskLogs { TaskRunName = "build-push-run", Status = status, Steps = null! }
+            };
+
+            var result = await _f.LogRetrievalService().MergeStepsPerTaskAsync(logs, "run-1", "user-1", "tenant-1");
+
+            result.Should().BeTrue();
+            stored.Should().Contain(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.EventStarted);
+            stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log)
+                .Which.Message.Should().StartWith(expected);
+            stored.Should().NotContain(e => e.EventType == status, "the raw Tekton reason is not an event type users understand");
+            _f.Notification.Verify(n => n.NotifyPipeLineLogData(
+                It.Is<BuildEventResponse>(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log && e.Message.StartsWith(expected)),
+                It.IsAny<List<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
+        }
+
+        [Fact]
+        public async Task MergeStepsPerTaskAsync_WaitingTask_HidesTheLogReadErrorOfItsUnstartedContainers()
+        {
+            var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
+            var stored = CaptureStoredEvents(build);
+
+            var logs = SingleTask("build-push", "ExceededNodeResources",
+                "Error retrieving logs: container \"step-build\" in pod \"pod-1\" is waiting to start: PodInitializing");
+
+            await _f.LogRetrievalService().MergeStepsPerTaskAsync(logs, "run-1", "user-1", "tenant-1");
+
+            var log = stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log).Subject;
+            log.Message.Should().Be(LogRetrievalService.WaitingLine("ExceededNodeResources") + Environment.NewLine);
+            log.Message.Should().NotContain("Error retrieving logs");
+        }
+
+        [Fact]
+        public async Task MergeStepsPerTaskAsync_WaitingTaskThenRunning_RealLogReplacesTheWaitingLine()
+        {
+            var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
+            var stored = CaptureStoredEvents(build);
+            var service = _f.LogRetrievalService();
+
+            await service.MergeStepsPerTaskAsync(SingleTask("build-push", "ExceededNodeResources", ""), "run-1", "user-1", "tenant-1");
+            await service.MergeStepsPerTaskAsync(SingleTask("build-push", "Running", "compiling"), "run-1", "user-1", "tenant-1");
+
+            stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.EventStarted);
+            stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log)
+                .Which.Message.Should().Be("compiling" + Environment.NewLine);
+        }
+
+        [Fact]
+        public async Task MergeStepsPerTaskAsync_RunningTaskWithALogReadError_StillShowsTheError()
+        {
+            var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
+            var stored = CaptureStoredEvents(build);
+
+            await _f.LogRetrievalService().MergeStepsPerTaskAsync(
+                SingleTask("build-push", "Running", "Error retrieving logs: connection reset"), "run-1", "user-1", "tenant-1");
+
+            stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log)
+                .Which.Message.Should().Contain("Error retrieving logs: connection reset");
+        }
+
+        [Theory]
+        [InlineData("ExceededNodeResources", true)]
+        [InlineData("ExceededResourceQuota", true)]
+        [InlineData("Pending", true)]
+        [InlineData("Running", false)]
+        [InlineData("Succeeded", false)]
+        [InlineData("Failed", false)]
+        [InlineData("Unknown", false)]
+        [InlineData(null, false)]
+        public void WaitingLine_OnlyForTaskRunsWaitingForTheirPod(string? status, bool waiting)
+        {
+            (LogRetrievalService.WaitingLine(status) is not null).Should().Be(waiting);
         }
 
         [Fact]

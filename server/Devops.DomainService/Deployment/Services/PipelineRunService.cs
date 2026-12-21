@@ -28,6 +28,9 @@ namespace Devops.DomainService.Deployment.Services
         private const string TektonV1Beta1 = "v1beta1";
         private const string PipelineRunsPlural = "pipelineruns";
 
+        /// <summary>Starts the text stored as a step's log when its container log could not be read.</summary>
+        public const string LogReadErrorPrefix = "Error retrieving logs:";
+
         private readonly IKubernetes _k8sClient;
         private readonly ITokenRepository _tokenRepository;
         private readonly IConfiguration _configuration;
@@ -451,7 +454,7 @@ namespace Devops.DomainService.Deployment.Services
                         catch (Exception ex)
                         {
                             Console.WriteLine($"[ERROR] Error retrieving logs for container {container.Name}: {ex.Message}");
-                            taskLogs.Steps[container.Name] = $"Error retrieving logs: {ex.Message}";
+                            taskLogs.Steps[container.Name] = $"{LogReadErrorPrefix} {ex.Message}";
                         }
                     }
                 }

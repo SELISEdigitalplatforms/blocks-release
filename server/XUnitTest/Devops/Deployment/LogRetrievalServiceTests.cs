@@ -241,11 +241,13 @@ namespace XUnitTest.Devops.Deployment
         }
 
         [Theory]
-        [InlineData("ExceededNodeResources", "Waiting for a free build node")]
-        [InlineData("ExceededResourceQuota", "Waiting for build capacity")]
-        [InlineData("Pending", "Waiting for this step to start")]
-        public async Task MergeStepsPerTaskAsync_WaitingTaskWithoutLogs_ShowsWhatItWaitsForAsItsLog(string status, string expected)
+        [InlineData("ExceededNodeResources")]
+        [InlineData("ExceededResourceQuota")]
+        [InlineData("Pending")]
+        public async Task MergeStepsPerTaskAsync_WaitingTaskWithoutLogs_ShowsOnlyThatItHasNotStartedAsItsLog(string status)
         {
+            // Users see only that the step has not started: no node, quota or pod details.
+            var expected = "Waiting for this step to start" + Environment.NewLine;
             var build = new Build { ItemId = "build-1", RepoId = "repo-1", Events = new List<BuildEventResponse>() };
             var stored = CaptureStoredEvents(build);
 
@@ -260,10 +262,10 @@ namespace XUnitTest.Devops.Deployment
             result.Should().BeTrue();
             stored.Should().Contain(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.EventStarted);
             stored.Should().ContainSingle(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log)
-                .Which.Message.Should().StartWith(expected);
+                .Which.Message.Should().Be(expected);
             stored.Should().NotContain(e => e.EventType == status, "the raw Tekton reason is not an event type users understand");
             _f.Notification.Verify(n => n.NotifyPipeLineLogData(
-                It.Is<BuildEventResponse>(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log && e.Message.StartsWith(expected)),
+                It.Is<BuildEventResponse>(e => e.EventGroup == EventGroups.Build && e.EventType == EventTypes.Log && e.Message == expected),
                 It.IsAny<List<string>>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Once);
         }
 

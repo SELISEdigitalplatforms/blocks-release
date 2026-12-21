@@ -355,8 +355,8 @@ public class LogRetrievalService
                     }
                 }
 
-                // A step waiting for room on the build cluster has no log of its own; say what it waits for, so the
-                // user sees it instead of nothing. Its real log replaces this line once the pod runs.
+                // A step whose pod has not started has no log of its own; say it has not started, so the user sees
+                // that instead of nothing. Its real log replaces this line once the pod runs.
                 if (waitingLine is not null)
                 {
                     combinedLogsBuilder.AppendLine(waitingLine);
@@ -475,22 +475,17 @@ public class LogRetrievalService
         }
     }
 
+    /// <summary>What a step shows while it has not started yet.</summary>
+    internal const string WaitingToStartLine = "Waiting for this step to start";
+
     /// <summary>
-    /// What a step shows while its TaskRun waits for its pod to run (Tekton's condition reason, as
-    /// <see cref="PipelineRunService.GetTaskRunLogsAsync"/> reports it), or null when it is not waiting. Tekton keeps
-    /// such a TaskRun and starts it on its own once the cluster has room, so the build goes on; the user only needs to
-    /// know why the step has no log yet.
+    /// <see cref="WaitingToStartLine"/> while a step's TaskRun waits for its pod to run (Tekton's condition reason, as
+    /// <see cref="PipelineRunService.GetTaskRunLogsAsync"/> reports it: no free node, no quota, or the pod still
+    /// starting), otherwise null. Tekton starts such a TaskRun on its own once it can, so the build goes on; users
+    /// only see that the step has not started, not why.
     /// </summary>
-    internal static string? WaitingLine(string? taskRunStatus) => taskRunStatus switch
-    {
-        "ExceededNodeResources" =>
-            "Waiting for a free build node: the build cluster has no room for this step right now. It starts on its own as soon as a node frees up.",
-        "ExceededResourceQuota" =>
-            "Waiting for build capacity: the build cluster's resource quota is in use by other builds. This step starts on its own as soon as capacity frees up.",
-        "Pending" =>
-            "Waiting for this step to start: its pod is being prepared.",
-        _ => null,
-    };
+    internal static string? WaitingLine(string? taskRunStatus) =>
+        taskRunStatus is "ExceededNodeResources" or "ExceededResourceQuota" or "Pending" ? WaitingToStartLine : null;
 
     public async Task<bool> SendNotification(List<BuildEventResponse> logArray, string userId, string tenantId, string repoId, string buildStatus, string pipelineRunName)
     {

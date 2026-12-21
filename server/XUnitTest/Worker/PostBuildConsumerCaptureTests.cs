@@ -16,6 +16,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Worker.Consumers;
+using Worker.Polling;
 using XUnitTest.Devops.Deployment;
 using XUnitTest.TestDoubles;
 using Xunit;
@@ -58,7 +59,7 @@ namespace XUnitTest.Worker
             services.AddSingleton(sp => new ScaCaptureService(sp.GetRequiredService<global::Devops.DomainService.AnalyticsTool.Services.Sca.DependencyTrackAnalyticsService>(),
                 _f.BuildRepo.Object, _f.MessageClient.Object, new ListLogger<ScaCaptureService>(), _f.Notification.Object, _clock));
             var scopes = services.BuildServiceProvider().GetRequiredService<IServiceScopeFactory>();
-            return new PostBuildConsumer(new Mock<ILogger<PostBuildConsumer>>().Object, scopes, _f.PipelineRunService());
+            return new PostBuildConsumer(new Mock<ILogger<PostBuildConsumer>>().Object, scopes, _f.PipelineRunService(), new Mock<IBuildLogPollRunner>().Object);
         }
 
         private void GivenBuild(Build build) =>

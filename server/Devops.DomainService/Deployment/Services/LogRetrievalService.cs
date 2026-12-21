@@ -45,6 +45,12 @@ public class LogRetrievalService
     /// <summary>Reads made after the PipelineRun has ended, so each step's last log lines are stored before the poller stops.</summary>
     private const int ReadsAfterRunEnded = 10;
 
+    /// <summary>
+    /// How long a PipelineRun (and its task pods) is kept once the poller has finished with it, before the scheduled
+    /// DeletePipeLine message removes it.
+    /// </summary>
+    internal static readonly TimeSpan PipelineRunRetention = TimeSpan.FromHours(2);
+
     /// <summary>The background scan groups. They run beside the deployment with onError: continue and never decide it.</summary>
     private static readonly HashSet<string> ScanEventGroups = new() { EventGroups.Sast, EventGroups.Sca, EventGroups.Dast };
 
@@ -208,7 +214,7 @@ public class LogRetrievalService
                 PipelineEventType = PipelineEventTypes.DeletePipeLine
 
             };
-            await _messageClient.SendToConsumerAsync(new ConsumerMessage<PostBuildQueue> { ConsumerName = CloudBuildConstants.POST_BUILD_LISTENER, Payload = postBuildQueue, SccheduledEnqueueTimeUtc = DateTimeOffset.UtcNow.AddMinutes(60) });
+            await _messageClient.SendToConsumerAsync(new ConsumerMessage<PostBuildQueue> { ConsumerName = CloudBuildConstants.POST_BUILD_LISTENER, Payload = postBuildQueue, ScheduledEnqueueTimeUtc = Time.GetUtcNow().Add(PipelineRunRetention) });
         }
         catch (Exception ex)
         {
@@ -334,13 +340,26 @@ public class LogRetrievalService
                 TaskLogs taskLog = kvp.Value;
                 bool isUpdated = false;
                 var combinedLogsBuilder = new StringBuilder();
+                var waitingLine = WaitingLine(taskLog.Status);
 
                 if (taskLog.Steps != null)
                 {
                     foreach (var step in taskLog.Steps)
                     {
+                        // A pod that is not scheduled yet has no log to read: that read error is not the step's output.
+                        if (waitingLine is not null && step.Value?.StartsWith(PipelineRunService.LogReadErrorPrefix, StringComparison.Ordinal) == true)
+                        {
+                            continue;
+                        }
                         combinedLogsBuilder.AppendLine($"{step.Value}");
                     }
+                }
+
+                // A step whose pod has not started has no log of its own; say it has not started, so the user sees
+                // that instead of nothing. Its real log replaces this line once the pod runs.
+                if (waitingLine is not null)
+                {
+                    combinedLogsBuilder.AppendLine(waitingLine);
                 }
 
                 // Everything stored on the build and sent to users below is built from this one value.
@@ -362,6 +381,11 @@ public class LogRetrievalService
                         pipelineRunName, taskName, sanitized.MatchedRule.Contains, sanitized.MatchedLine);
                 }
                 PipeLineTaskConstants.StatusEventMapping.TryGetValue(taskLog.Status, out var pipelineRunEventType);
+                if (waitingLine is not null)
+                {
+                    // Shown as the step's log, the only event text users see; the step reads as started.
+                    pipelineRunEventType = EventTypes.Log;
+                }
 
                 Console.WriteLine($"EventGroup: TaskName: - {taskName} EventGroup: - {pipelineRunEventGroup ?? taskName}, TaskLog Status: - {taskLog.Status} EventType: {pipelineRunEventType ?? taskLog.Status}");
 
@@ -444,12 +468,24 @@ public class LogRetrievalService
             var filteredResults = results.Where(x => EventGroups.EventGroupsList.Contains(x.EventGroup)).ToList();
             return await SendNotification(filteredResults, userId, tenantId, build.RepoId, buildStatus, pipelineRunName);
         }
-        catch (Exception ex) 
+        catch (Exception ex)
         {
             Console.WriteLine($"Error deleting PipelineRun: {ex.Message}");
             return false;
         }
     }
+
+    /// <summary>What a step shows while it has not started yet.</summary>
+    internal const string WaitingToStartLine = "Waiting for this step to start";
+
+    /// <summary>
+    /// <see cref="WaitingToStartLine"/> while a step's TaskRun waits for its pod to run (Tekton's condition reason, as
+    /// <see cref="PipelineRunService.GetTaskRunLogsAsync"/> reports it: no free node, no quota, or the pod still
+    /// starting), otherwise null. Tekton starts such a TaskRun on its own once it can, so the build goes on; users
+    /// only see that the step has not started, not why.
+    /// </summary>
+    internal static string? WaitingLine(string? taskRunStatus) =>
+        taskRunStatus is "ExceededNodeResources" or "ExceededResourceQuota" or "Pending" ? WaitingToStartLine : null;
 
     public async Task<bool> SendNotification(List<BuildEventResponse> logArray, string userId, string tenantId, string repoId, string buildStatus, string pipelineRunName)
     {
@@ -759,7 +795,7 @@ public class LogRetrievalService
                 PipelineEventType = PipelineEventTypes.DeletePipeLine
 
             };
-            await _messageClient.SendToConsumerAsync(new ConsumerMessage<PostBuildQueue> { ConsumerName = CloudBuildConstants.POST_BUILD_LISTENER, Payload = postBuildQueue, SccheduledEnqueueTimeUtc = DateTimeOffset.UtcNow.AddMinutes(60) });
+            await _messageClient.SendToConsumerAsync(new ConsumerMessage<PostBuildQueue> { ConsumerName = CloudBuildConstants.POST_BUILD_LISTENER, Payload = postBuildQueue, ScheduledEnqueueTimeUtc = DateTimeOffset.UtcNow.Add(PipelineRunRetention) });
         }
         catch (Exception ex)
         {

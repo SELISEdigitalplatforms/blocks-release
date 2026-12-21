@@ -180,6 +180,10 @@ namespace XUnitTest.Devops.Deployment
             _ended.Should().ContainSingle().Which.Should().Be((AnalysisReportKind.Sast, AnalysisReportStatus.NotRun, "The sonar-scan step did not succeed."));
             SentEvent(PipelineEventTypes.CaptureScaReport).Should().BeTrue();
             SentEvent(PipelineEventTypes.DeletePipeLine).Should().BeTrue();
+
+            // The PipelineRun and its pods are kept for two hours after the poller ends, then deleted.
+            _sent.Single(m => m.Payload.PipelineEventType == PipelineEventTypes.DeletePipeLine)
+                .ScheduledEnqueueTimeUtc.Should().Be(_clock.GetUtcNow() + TimeSpan.FromHours(2));
         }
 
         // ---- clone, build or deploy failing ----

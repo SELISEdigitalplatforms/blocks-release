@@ -6,6 +6,7 @@ using Devops.DomainService.Deployment.Models;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.VersionControlSystems.Interfaces;
+using Devops.DomainService.VersionControlSystems.Models;
 using Devops.DomainService.VersionControlSystems.Models.Request;
 using System.Net;
 using Microsoft.Extensions.Logging;
@@ -187,6 +188,16 @@ namespace ReleaseDriver
 
         public async Task<BaseApiResponse> GetBranchesAsync(string repo)
         {
+            if (!GithubRepoName.IsValid(repo))
+            {
+                return new BaseApiResponse
+                {
+                    IsSuccess = false,
+                    Message = GithubRepoName.InvalidMessage,
+                    StatusCode = HttpStatusCode.BadRequest
+                };
+            }
+
             var branches = await _githubService.GetBranches(repo);
             if (branches != null)
             {

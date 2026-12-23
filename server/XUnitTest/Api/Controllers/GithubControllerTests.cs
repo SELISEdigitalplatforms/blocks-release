@@ -94,15 +94,24 @@ namespace XUnitTest.Api.Controllers
         [Fact]
         public async Task GetBranches_Found_ReturnsOk()
         {
-            _github.Setup(g => g.GetBranches("repo")).ReturnsAsync(new List<Branch> { new() { name = "main" } });
-            (await CreateController().GetBranches("repo")).Should().BeOfType<OkObjectResult>();
+            _github.Setup(g => g.GetBranches("org/repo")).ReturnsAsync(new List<Branch> { new() { name = "main" } });
+            (await CreateController().GetBranches("org/repo")).Should().BeOfType<OkObjectResult>();
         }
 
         [Fact]
         public async Task GetBranches_Null_ReturnsBadRequest()
         {
-            _github.Setup(g => g.GetBranches("repo")).ReturnsAsync((List<Branch>)null);
-            (await CreateController().GetBranches("repo")).Should().BeOfType<BadRequestObjectResult>();
+            _github.Setup(g => g.GetBranches("org/repo")).ReturnsAsync((List<Branch>)null);
+            (await CreateController().GetBranches("org/repo")).Should().BeOfType<BadRequestObjectResult>()
+                .Which.Value.Should().Be("failed to get branches");
+        }
+
+        [Fact]
+        public async Task GetBranches_NotAFullName_ReturnsBadRequestThatSaysWhy()
+        {
+            (await CreateController().GetBranches("org/repo/tags")).Should().BeOfType<BadRequestObjectResult>()
+                .Which.Value.Should().Be("repo must be the full repository name, owner/name.");
+            _github.Verify(g => g.GetBranches(It.IsAny<string>()), Times.Never);
         }
 
         // ---- GithubBranchExists ----

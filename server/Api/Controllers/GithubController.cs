@@ -9,6 +9,7 @@ using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Shared.Entities;
 using Devops.DomainService.Shared.Interfaces;
 using Devops.DomainService.VersionControlSystems.Interfaces;
+using Devops.DomainService.VersionControlSystems.Models;
 using Devops.DomainService.VersionControlSystems.Models.Request;
 using Devops.DomainService.VersionControlSystems.Models.Response;
 using Devops.DomainService.VersionControlSystems.Services;
@@ -85,6 +86,9 @@ public class GithubController: ControllerBase
     [ProtectedEndPoint("blocks-release::github::branches")]
     public async Task<ActionResult> GetBranches([FromQuery] string repo)
     {
+        if (!GithubRepoName.IsValid(repo))
+            return BadRequest(GithubRepoName.InvalidMessage);
+
         var branches = await _githubService.GetBranches(repo);
         if(branches!=null)
             return Ok(branches);

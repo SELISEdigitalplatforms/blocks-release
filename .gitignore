@@ -232,3 +232,6 @@ scripts/secrets.local.ps1
 deploy.log
 
 /server/Directory.Build.local.props
+
+# Written by every build of the Api project (DocumentationFile in Api.csproj)
+/server/Api/Api.xml

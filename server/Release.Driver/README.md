@@ -48,7 +48,7 @@ public class MyService
 | `GetReportsAsync(buildId, type)` | Retrieves test and analysis reports produced by a build |
 | `GetUserAsync()` | Retrieves the authenticated GitHub user |
 | `SearchRepositoriesAsync(search, pageNumber, pageSize)` | Searches the authenticated user's GitHub repositories |
-| `GetBranchesAsync(repo)` | Retrieves the branches for the specified GitHub repository |
+| `GetBranchesAsync(repo)` | Retrieves the branches for the specified GitHub repository; `repo` is the full name, `owner/name`, anything else returns 400 |
 | `GithubBranchExistsAsync(repoId)` | Checks whether the configured branch exists for the given repository |
 | `UpdateRepoDomainAsync(request)` | Updates the custom deployment domains for the given repositories: `CustomDeploymentDomains` is the full ordered list (first = primary, `[]` removes all); a single `CustomDeploymentDomain` (optional, nullable) replaces the primary only |
 | `GetCustomDomainUsageAsync(projectId, domain)` | Tells which non-archived repository of the project uses a custom domain (`CustomDomainUsage { InUse, RepoId, RepoName }`), so a domain in use is not deleted |

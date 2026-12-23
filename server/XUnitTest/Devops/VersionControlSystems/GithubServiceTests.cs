@@ -294,6 +294,36 @@ namespace XUnitTest.Devops.VersionControlSystems
             result.Should().BeNull();
         }
 
+        [Theory]
+        [InlineData("octo/my-app", "https://api.github.com/repos/octo/my-app/branches")]
+        [InlineData("other-account/my-app", "https://api.github.com/repos/other-account/my-app/branches")]
+        [InlineData("SELISEdigitalplatforms/blocks-os", "https://api.github.com/repos/SELISEdigitalplatforms/blocks-os/branches")]
+        public async Task GetBranches_AnyOwner_CallsTheBranchesUrl(string repo, string expectedUrl)
+        {
+            _tokenRepo.Setup(t => t.getToken()).ReturnsAsync(Token());
+            _http.Setup(h => h.MakeHttpGetRequest<List<Branch>>(expectedUrl, It.IsAny<string>(), It.IsAny<Dictionary<string, string>>()))
+                 .ReturnsAsync((new List<Branch> { new() { name = "main" } }, ""));
+
+            var result = await CreateService().GetBranches(repo);
+
+            result.Should().ContainSingle(b => b.name == "main");
+        }
+
+        [Theory]
+        [InlineData("octo/my-app/contents?x")]
+        [InlineData("../../orgs/octo/teams?x=")]
+        [InlineData("../..")]
+        [InlineData("my-app")]
+        public async Task GetBranches_NotAFullName_ReturnsNullWithoutCallingGithub(string repo)
+        {
+            _tokenRepo.Setup(t => t.getToken()).ReturnsAsync(Token());
+
+            var result = await CreateService().GetBranches(repo);
+
+            result.Should().BeNull();
+            _http.VerifyNoOtherCalls();
+        }
+
         // ---- GetRepoBranchByName ----
 
         [Fact]

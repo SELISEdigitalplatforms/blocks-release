@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using XUnitTest.TestDoubles;
 using Devops.DomainService.VersionControlSystems.Interfaces;
+using Devops.DomainService.VersionControlSystems.Models.Dtos;
 using FluentAssertions;
 using Moq;
 using ReleaseDriver;
@@ -30,11 +31,36 @@ namespace XUnitTest.Driver
         private readonly Mock<IBuildService> _builds = new();
         private readonly Mock<IRepoCustomDomainService> _customDomains = new();
         private readonly Mock<IRepoRepository> _repos = new();
+        private readonly Mock<IVersionControlService> _github = new();
         private readonly ListLogger<ReleaseDriverService> _logger = new();
 
         private ReleaseDriverService CreateDriver() =>
-            new(_auth.Object, _repos.Object, Mock.Of<IVersionControlService>(),
+            new(_auth.Object, _repos.Object, _github.Object,
                 _builds.Object, null!, _customDomains.Object, _logger);
+
+        [Fact]
+        public async Task GetBranchesAsyncReturnsTheBranchesOfAFullRepositoryName()
+        {
+            var branches = new List<Branch> { new() { name = "main" } };
+            _github.Setup(g => g.GetBranches("org/repo")).ReturnsAsync(branches);
+
+            var result = await CreateDriver().GetBranchesAsync("org/repo");
+
+            result.IsSuccess.Should().BeTrue();
+            result.StatusCode.Should().Be(HttpStatusCode.OK);
+            result.Data.Should().BeSameAs(branches);
+        }
+
+        [Fact]
+        public async Task GetBranchesAsyncRefusesAnythingElseAndSaysWhy()
+        {
+            var result = await CreateDriver().GetBranchesAsync("org/repo/tags");
+
+            result.IsSuccess.Should().BeFalse();
+            result.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+            result.Message.Should().Be("repo must be the full repository name, owner/name.");
+            _github.Verify(g => g.GetBranches(It.IsAny<string>()), Times.Never);
+        }
 
         public static TheoryData<string, string> TokenStoreBodies() => new()
         {

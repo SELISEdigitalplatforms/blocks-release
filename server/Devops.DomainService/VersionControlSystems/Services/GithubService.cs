@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
 using Devops.DomainService.Shared.Interfaces;
 using Devops.DomainService.Shared.Utilities;
+using Devops.DomainService.VersionControlSystems.Models;
 using Devops.DomainService.VersionControlSystems.Models.Dtos;
 using Devops.DomainService.VersionControlSystems.Models.Response;
 using Devops.DomainService.VersionControlSystems.Interfaces;
@@ -246,6 +247,8 @@ public class GithubService : IVersionControlService
 
     public async Task<List<Branch>> GetBranches(string repo)
     {
+        if (!GithubRepoName.IsValid(repo)) return null;
+
         var token = await _tokenRepository.getToken();
         if (token == null) return null;
 

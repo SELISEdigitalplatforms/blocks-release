@@ -256,4 +256,4 @@ Deploy both API and Worker before enabling OS split placement. Updating Release 
 
 ## License
 
-See [LICENSE](LICENSE).
+See [LICENSE](LICENSE). 

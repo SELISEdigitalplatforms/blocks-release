@@ -23,11 +23,18 @@ namespace Devops.DomainService.Shared.Utilities
         /// </summary>
         public static readonly string[] PriorityTaskList = { "fetch-source", "build-push", "deploy-app" };
 
+        /// <summary>Builds the static site, uploads it to blob and routes the domains. Replaces build-push and deploy-app.</summary>
+        public const string BlobPublishTask = "release-static-publish";
+
+        /// <summary><see cref="PriorityTaskList"/> of a run with deployTarget=blob: build-push and deploy-app are skipped.</summary>
+        public static readonly string[] BlobPriorityTaskList = { "fetch-source", BlobPublishTask };
+
         public static readonly IReadOnlyDictionary<string, string> EventGroupMapping = new Dictionary<string, string>
         {
             { "fetch-source", "Clone" },
             { "build-push", "Build" },
             { "deploy-app", "Deploy" },
+            { BlobPublishTask, "Deploy" },
             { "sonar-scan", "Sast" },
             { "sca-scan", "Sca" },
             { "trivy-image-scan", "Sca" }

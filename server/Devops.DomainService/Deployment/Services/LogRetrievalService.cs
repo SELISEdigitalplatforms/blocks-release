@@ -573,7 +573,11 @@ public class LogRetrievalService
     /// </summary>
     internal static string ResolveDeploymentOutcome(PipelineRunStatus? pipelineStatus, IReadOnlyDictionary<string, TaskLogs> taskLogs)
     {
-        foreach (var task in PipeLineTaskConstants.PriorityTaskList)
+        // The publish task only gets a TaskRun when the run was started with deployTarget=blob.
+        var tasks = taskLogs.ContainsKey(PipeLineTaskConstants.BlobPublishTask)
+            ? PipeLineTaskConstants.BlobPriorityTaskList
+            : PipeLineTaskConstants.PriorityTaskList;
+        foreach (var task in tasks)
         {
             var eventType = taskLogs.TryGetValue(task, out var taskLog) && taskLog?.Status is not null
                 && PipeLineTaskConstants.StatusEventMapping.TryGetValue(taskLog.Status, out var mapped)

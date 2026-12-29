@@ -128,6 +128,15 @@ namespace Devops.DomainService.Deployment.Services
                 : _configuration["TektonCancelStatus"];
 
 
+        /// <summary>
+        /// BlobDeployRepoIds: comma-separated Repo ItemIds deployed as a static site from blob. Set it only where the
+        /// Tekton pipeline has the release-static-publish task (today: dev). Missing or empty = every app gets a pod.
+        /// </summary>
+        private bool IsBlobDeploy(Repo repo) =>
+            (_configuration["BlobDeployRepoIds"] ?? string.Empty)
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Contains(repo.ItemId, StringComparer.OrdinalIgnoreCase);
+
         private async Task<object?> SubmitKubernetesAsync(
         object resourceObject,
         string group,
@@ -228,6 +237,7 @@ namespace Devops.DomainService.Deployment.Services
                     .setAccessToken(accessToken)
                     .setSonarQubeProjectKey(repo.RepoName)
                     .setCliBuildEnv(repo.Branch)
+                    .setBlobDeploy(IsBlobDeploy(repo))
                     .setExtraBuildArgs(await LoadRepoBuildArgsAsync(repo, tenantId, blocksUserId));
 
                 var pipelineRunData = pipelineRunSettings.build();

@@ -27,6 +27,7 @@ public class PipelineRunSettings
     private string sonarQubeProjectKey;
     private string cliBuildEnv;
     private IReadOnlyDictionary<string, string> extraBuildArgs = new Dictionary<string, string>();
+    private bool blobDeploy;
 
     public PipelineRunSettings(IDictionary<string, object> root) => myDictionary = root;
 
@@ -51,6 +52,7 @@ public class PipelineRunSettings
         applyMemory();
         applySonarQube();
         applyBuildArgs();
+        applyBlobDeploy();
         return myDictionary;
     }
 
@@ -196,6 +198,42 @@ public class PipelineRunSettings
         extraBuildArgs = buildArgs ?? new Dictionary<string, string>();
         Console.WriteLine($" Extra build args : {extraBuildArgs.Count}");
         return this;
+    }
+
+    /// <summary>
+    /// Deploys the app as a static site from blob storage instead of a pod. False leaves the run exactly as it was.
+    /// </summary>
+    public PipelineRunSettings setBlobDeploy(bool enabled)
+    {
+        blobDeploy = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Added in code, never in the YAML asset: Tekton refuses a run whose taskRunSpecs name a task its pipeline does
+    /// not have, and the pipelines of the other environments do not have this one.
+    /// </summary>
+    private void applyBlobDeploy()
+    {
+        if (!blobDeploy)
+            return;
+
+        var spec = (IDictionary<object, object>)myDictionary["spec"];
+        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        {
+            ["name"] = "deployTarget",
+            ["value"] = "blob",
+        });
+        ((IList<object>)spec["taskRunSpecs"]).Add(new Dictionary<object, object>
+        {
+            ["pipelineTaskName"] = PipeLineTaskConstants.BlobPublishTask,
+            ["taskServiceAccountName"] = "release-static-publisher",
+            ["computeResources"] = new Dictionary<object, object>
+            {
+                ["requests"] = new Dictionary<object, object> { ["memory"] = "2Gi", ["cpu"] = "1" },
+                ["limits"] = new Dictionary<object, object> { ["memory"] = "8Gi", ["cpu"] = "4" },
+            },
+        });
     }
 
     private void applyMetadataNamespace()

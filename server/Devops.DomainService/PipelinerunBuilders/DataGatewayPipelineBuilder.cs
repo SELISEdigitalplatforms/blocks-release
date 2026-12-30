@@ -132,28 +132,7 @@ public class DataGatewayPipelineBuilder
         applyParams("tenant-id", tenantId);
     }
 
-    private void applyParams(string key, string value)
-    {
-        if (!myDictionary.TryGetValue("spec", out var specObj) ||
-        specObj is not IDictionary<object, object> spec)
-            throw new InvalidDataException("YAML has no spec section.");
-
-        if (!spec.TryGetValue("params", out var listObj) ||
-            listObj is not IList<object> paramList)
-            throw new InvalidDataException("YAML has no spec.params list.");
-
-        foreach (var item in paramList.OfType<IDictionary<object, object>>())
-        {
-            if (item.TryGetValue("name", out var nameObj) &&
-                nameObj?.ToString() == key)
-            {
-                item["value"] = value;
-                return;
-            }
-        }
-        throw new InvalidDataException("Parameter" + key + " not found.");
-    }
-
+    private void applyParams(string key, string value) => PipelineRunSettings.SetParamValue(myDictionary, key, value);
 
     private string ExtractParamValue(string key)
     {

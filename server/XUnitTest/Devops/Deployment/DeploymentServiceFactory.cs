@@ -110,7 +110,11 @@ namespace XUnitTest.Devops.Deployment
             new(new Mock<ILogger<BuildService>>().Object,
                 new BuildAndRepoRepositories(BuildRepo.Object, RepoRepo.Object), Vcs.Object,
                 PipelineRunService(), DeploymentModeService(),
-                CustomDomainsOverride ?? CustomDomainService(), new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object));
+                CustomDomainsOverride ?? CustomDomainService(), new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object),
+                BillingGuard);
+
+        /// <summary>When set, the build and custom-domain services ask it before starting anything (billing); null = no check.</summary>
+        public global::Devops.DomainService.Billing.IReleaseBillingGuard BillingGuard { get; set; }
 
         /// <summary>
         /// The real repo-update service over the mocks: the real request validator over <see cref="Config"/>,
@@ -120,7 +124,7 @@ namespace XUnitTest.Devops.Deployment
         public IRepoCustomDomainService CustomDomainsOverride { get; set; }
 
         public RepoCustomDomainService CustomDomainService() =>
-            new(new RepoDomainUpdateValidator(Config), RepoRepo.Object, TenantLookup.Object, CustomDomainLogger, Notification.Object);
+            new(new RepoDomainUpdateValidator(Config), RepoRepo.Object, TenantLookup.Object, CustomDomainLogger, Notification.Object, BillingGuard);
 
         /// <summary>
         /// Arranges a repo-update that passes every check: <paramref name="repo"/> is found in

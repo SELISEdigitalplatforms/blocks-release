@@ -19,7 +19,11 @@ vi.mock("@/cross-modules/deployment/hooks/use-github-info", () => ({
   useGetSpecs: vi.fn(),
   useUpdateRepoSettings: vi.fn(),
 }));
-vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({
+  toast: vi.fn(),
+  billingUpgradeAction: (errors: { billing?: string } | undefined) =>
+    errors?.billing ? "upgrade-action" : undefined,
+}));
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return { ...actual, useNavigate: () => navigateMock };
@@ -239,6 +243,20 @@ describe("DeploymentSettingsModal", () => {
       title: "Settings",
       description: "Failed to update settings",
       variant: "destructive",
+    });
+  });
+
+  it("shows billing's message with an Upgrade plan action when the plan refuses the save", async () => {
+    renderWithProviders(
+      <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,
+    );
+    const { toast } = await import("@/hooks/use-toast");
+    updateOptions.onError?.({ errors: { billing: "Your plan does not allow custom domains." } });
+    expect(toast).toHaveBeenCalledWith({
+      title: "Settings",
+      description: "Your plan does not allow custom domains.",
+      variant: "destructive",
+      action: "upgrade-action",
     });
   });
 

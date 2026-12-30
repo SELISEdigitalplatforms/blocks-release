@@ -59,6 +59,10 @@ public static class ServiceRegistry
         services.AddScoped<LogRetrievalService>();
         // Build minutes to billing: nothing by default; the Worker registers the billing reporter.
         services.TryAddSingleton<IBuildUsageReporter, NoOpBuildUsageReporter>();
+        // Billing checks before builds, deploys and custom domains: every check proceeds by default; the Api registers the
+        // driver-backed client when Billing:Enabled is true.
+        services.TryAddSingleton<Billing.IBillingGuardClient, Billing.NoOpBillingGuardClient>();
+        services.TryAddSingleton<Billing.IReleaseBillingGuard, Billing.ReleaseBillingGuard>();
         services.AddScoped<IMonitorProvisioningService, MonitorProvisioningService>();
         services.AddScoped<BuildService>();
         services.AddScoped<IBuildService, BuildService>();

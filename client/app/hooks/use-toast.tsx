@@ -1,5 +1,15 @@
 import * as React from "react";
-import type { ToastActionElement, ToastProps } from "@/components/ui-kits/toaster/toast";
+import { tStatic } from "@seliseblocks/genesis-os";
+import {
+  ToastAction,
+  type ToastActionElement,
+  type ToastProps,
+} from "@/components/ui-kits/toaster/toast";
+import {
+  getSubscriptionUsageUrl,
+  isBillingRefusal,
+  openSubscriptionUsage,
+} from "@/lib/billing-refusal";
 import { handleErrorMessages } from "@/lib/error";
 
 const TOAST_LIMIT = 1;
@@ -194,6 +204,22 @@ export const showInfoToast = ({ title = "Info", description }: InfoToastOptions)
   });
 };
 
+function UpgradePlanAction() {
+  const label = tStatic("release.shared", "USE_TOAST.UPGRADE_PLAN");
+  return (
+    <ToastAction altText={label} onClick={openSubscriptionUsage}>
+      {label}
+    </ToastAction>
+  );
+}
+
+/**
+ * The "Upgrade plan" button for a failed request's `errors`, or `undefined` when it is not a billing
+ * refusal or no OS console URL is configured. Pass it as a toast's `action`.
+ */
+export const billingUpgradeAction = (errors: unknown): ToastActionElement | undefined =>
+  isBillingRefusal(errors) && getSubscriptionUsageUrl() ? <UpgradePlanAction /> : undefined;
+
 export const showErrorToast = ({
   title = "Failed",
   errors,
@@ -206,6 +232,9 @@ export const showErrorToast = ({
     description: Array.isArray(message)
       ? message.map((item, index) => <div key={index}>{item}</div>)
       : message,
+    // The project's plan refused the operation: billing's message says why, the button leads to the
+    // page where the plan is changed.
+    action: billingUpgradeAction(errors),
   });
 };
 

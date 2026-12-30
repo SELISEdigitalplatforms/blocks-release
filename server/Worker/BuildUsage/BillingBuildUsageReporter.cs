@@ -10,7 +10,7 @@ namespace Worker.BuildUsage;
 
 /// <summary>
 /// Reports a finished build's minutes to billing in-process (<see cref="IBillingDriverService"/>), on the database of
-/// <c>Billing:TenantId</c>. One usage event per build:
+/// the root tenant. One usage event per build:
 /// <list type="bullet">
 /// <item>event id: the build id, so a retry is a duplicate, not new usage;</item>
 /// <item>code: <see cref="EventCode"/>, the event code of billing's <c>build-minutes</c> meter (SUM of <see cref="MinutesProperty"/>);</item>
@@ -19,6 +19,7 @@ namespace Worker.BuildUsage;
 /// <item>scope: the environment tenant id;</item>
 /// <item>timestamp: when the deployment was decided.</item>
 /// </list>
+/// A build that succeeded also reports one <see cref="DeployedEventCode"/> event (its deployment, billing's <c>deployments</c> meter).
 /// Billing's refs are lowercase (<c>[a-z0-9][a-z0-9-]{0,62}</c>), so the tenant and group ids are sent in lowercase.
 /// Never throws: a billing problem is logged as a warning and the build goes on.
 /// </summary>
@@ -33,6 +34,9 @@ public sealed class BillingBuildUsageReporter(
 
     /// <summary>The property the meter sums (catalog: <c>aggregationKey</c>).</summary>
     public const string MinutesProperty = "minutes";
+
+    /// <summary>The event code billing's <c>deployments</c> meter counts (catalog: <c>eventCode</c>, COUNT).</summary>
+    public const string DeployedEventCode = "release.deployed";
 
     /// <summary>Recorded as the event's source.</summary>
     public const string Source = "blocks-release";
@@ -50,15 +54,32 @@ public sealed class BillingBuildUsageReporter(
                 return;
             }
 
-            var usageEvent = CreateEvent(build, tenantId, outcome, finishedAt, ResolveTenantGroupId(tenantId));
+            var tenantGroupId = ResolveTenantGroupId(tenantId);
+            // Apart from the minutes, so that a problem with one never loses the other.
+            if (outcome == EventStatus.SUCCEEDED)
+                await SendAsync(CreateDeployedEvent(build, tenantId, finishedAt, tenantGroupId), build, tenantId, ct);
+
+            var usageEvent = CreateEvent(build, tenantId, outcome, finishedAt, tenantGroupId);
             if (usageEvent is null)
             {
                 logger.LogWarning("Build usage not reported: the build has no start time. build={BuildId} tenant={TenantId}", build.ItemId, tenantId);
                 return;
             }
 
+            await SendAsync(usageEvent, build, tenantId, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Build usage report failed. build={BuildId} tenant={TenantId} status={ErrorType}", build?.ItemId, tenantId, ex.GetType().Name);
+        }
+    }
+
+    private async Task SendAsync(UsageEventInput usageEvent, Build build, string tenantId, CancellationToken ct)
+    {
+        try
+        {
             var workspace = configuration["Billing:Workspace"];
-            var context = new BillingCallContext(string.IsNullOrWhiteSpace(workspace) ? "test" : workspace, Actor: Actor);
+            var context = new BillingCallContext(string.IsNullOrWhiteSpace(workspace) ? "live" : workspace, Actor: Actor);
             var response = await billing.Usage.IngestAsync(context, new UsageIngestRequest([usageEvent]), ct);
 
             if (!response.IsSuccess)
@@ -73,14 +94,32 @@ public sealed class BillingBuildUsageReporter(
                 logger.LogWarning("Build usage {Status} by billing. build={BuildId} tenant={TenantId} subject={Subject} reason={Reason}",
                     result.Status, build.ItemId, tenantId, usageEvent.Subject, result.Reason);
             else
-                logger.LogInformation("Build usage reported. build={BuildId} tenant={TenantId} minutes={Minutes} status={Status}",
-                    build.ItemId, tenantId, usageEvent.Properties![MinutesProperty].GetDecimal(), result?.Status);
+                logger.LogInformation("Build usage reported. build={BuildId} tenant={TenantId} event={Event} status={Status}",
+                    build.ItemId, tenantId, usageEvent.Code, result?.Status);
         }
         catch (Exception ex)
         {
-            logger.LogWarning(ex, "Build usage report failed. build={BuildId} tenant={TenantId} status={ErrorType}", build?.ItemId, tenantId, ex.GetType().Name);
+            logger.LogWarning(ex, "Build usage report failed. build={BuildId} tenant={TenantId} event={Event} status={ErrorType}",
+                build.ItemId, tenantId, usageEvent.Code, ex.GetType().Name);
         }
     }
+
+    /// <summary>The deployment of a build that succeeded: one event per build, whose id makes a retry a duplicate.</summary>
+    public static UsageEventInput CreateDeployedEvent(Build build, string tenantId, DateTimeOffset finishedAt, string? tenantGroupId)
+    {
+        ArgumentNullException.ThrowIfNull(build);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tenantId);
+        return new UsageEventInput(
+            EventId: $"{build.ItemId}-deployed",
+            Code: DeployedEventCode,
+            Subject: SubjectOf(tenantGroupId),
+            Scope: tenantId.Trim().ToLowerInvariant(),
+            Timestamp: finishedAt,
+            Source: Source);
+    }
+
+    private static string? SubjectOf(string? tenantGroupId) =>
+        string.IsNullOrWhiteSpace(tenantGroupId) ? null : $"ext:{tenantGroupId.Trim().ToLowerInvariant()}";
 
     /// <summary>
     /// The build's usage event, or null when the build has no start time. <paramref name="tenantGroupId"/> null or empty sends no
@@ -100,7 +139,7 @@ public sealed class BillingBuildUsageReporter(
         return new UsageEventInput(
             EventId: build.ItemId,
             Code: EventCode,
-            Subject: string.IsNullOrWhiteSpace(tenantGroupId) ? null : $"ext:{tenantGroupId.Trim().ToLowerInvariant()}",
+            Subject: SubjectOf(tenantGroupId),
             Scope: tenantId.Trim().ToLowerInvariant(),
             Timestamp: finishedAt,
             Properties: properties,

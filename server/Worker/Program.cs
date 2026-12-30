@@ -56,7 +56,7 @@ IHostBuilder CreateHostBuilder(string[] args) =>
             ApplicationConfigurations.ConfigureWorker(services, workerMessageConfig);
 
             // Billing in-process, after Genesis (it needs Genesis's IDbContextProvider): each finished build's minutes are
-            // reported to billing on the database of Billing:TenantId (the root project's tenant). Without that setting billing
+            // reported to billing on the root tenant's database, when Billing:Enabled is true. Without that setting billing
             // is not registered and builds report nothing (IBuildUsageReporter stays the no-op).
             if (BillingEnabled(context.Configuration))
             {
@@ -66,7 +66,7 @@ IHostBuilder CreateHostBuilder(string[] args) =>
             }
         });
 
-static bool BillingEnabled(IConfiguration configuration) => !string.IsNullOrWhiteSpace(configuration["Billing:TenantId"]);
+static bool BillingEnabled(IConfiguration configuration) => bool.TryParse(configuration["Billing:Enabled"], out var enabled) && enabled;
 
 // Billing's start-up (MongoDB ping, transactions, the test and live workspaces), once after the host is built. A failure is
 // logged and the Worker still starts: billing must never stop builds; usage reports then fail and are logged per build.
@@ -75,7 +75,7 @@ static async Task StartBillingAsync(IServiceProvider services)
     var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Worker.Billing");
     if (!BillingEnabled(services.GetRequiredService<IConfiguration>()))
     {
-        logger.LogWarning("Billing:TenantId is not set: build usage is not reported to billing.");
+        logger.LogWarning("Billing:Enabled is not true: build usage is not reported to billing.");
         return;
     }
     try

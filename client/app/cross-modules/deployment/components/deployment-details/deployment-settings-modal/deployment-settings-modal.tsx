@@ -23,7 +23,8 @@ import {
   useGetRepoDetails,
   useGetSpecs,
 } from "@/cross-modules/deployment/hooks/use-github-info";
-import { toast } from "@/hooks/use-toast";
+import { billingUpgradeAction, toast } from "@/hooks/use-toast";
+import { billingRefusalMessage } from "@/lib/billing-refusal";
 import {
   DEPLOYMENT_OPTIONS,
   DOMAIN_OPTIONS,
@@ -136,9 +137,11 @@ const DeploymentSettingsModal = ({
       toast({
         title: t("common:SETTINGS"),
         description:
+          billingRefusalMessage((error as { errors?: unknown } | null)?.errors) ??
           webhookRefusalText(error, repoName, { deploy: false }) ??
           t("DEPLOYMENT_SETTINGS_MODAL.TOAST_UPDATE_FAILED"),
         variant: "destructive",
+        action: billingUpgradeAction((error as { errors?: unknown } | null)?.errors),
       });
     },
   });

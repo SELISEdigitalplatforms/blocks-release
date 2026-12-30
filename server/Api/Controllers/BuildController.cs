@@ -159,7 +159,11 @@ public class BuildController : ControllerBase
     [ProtectedEndPoint("blocks-release::build::repo-domain-update")]
     public async Task<BaseApiResponse> RepoDomainUpdateRequest([FromBody] RepoDomainUpdateRequest request)
     {
-        return await _buildService.UpdateRepoDomain(request);
+        var response = await _buildService.UpdateRepoDomain(request);
+        // Refused by the project's plan (billing): 403; every other answer keeps its 200 envelope.
+        if (response?.StatusCode == HttpStatusCode.Forbidden && HttpContext is not null)
+            HttpContext.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return response;
 
     }
 
@@ -176,6 +180,8 @@ public class BuildController : ControllerBase
             });
         var response = await _buildService.RunBuild(request);
         if (response.StatusCode == HttpStatusCode.OK) return Ok(response);
+        // Refused by the project's plan (billing): 403 with errors.billing and the billing object.
+        if (response.StatusCode == HttpStatusCode.Forbidden) return StatusCode(StatusCodes.Status403Forbidden, response);
         return BadRequest(response);
     }
 
@@ -194,6 +200,8 @@ public class BuildController : ControllerBase
         }
         var response = await _buildService.ManualBuild(request);
         if (response.StatusCode == HttpStatusCode.OK) return Ok(response);
+        // Refused by the project's plan (billing): 403 with errors.billing and the billing object.
+        if (response.StatusCode == HttpStatusCode.Forbidden) return StatusCode(StatusCodes.Status403Forbidden, response);
         return BadRequest(response);
 
     }

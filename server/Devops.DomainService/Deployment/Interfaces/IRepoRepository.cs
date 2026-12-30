@@ -63,6 +63,8 @@ public interface IRepoRepository
     public Task<List<RepoCustomDomain>> FindRepoCustomDomainsAsync(string projectId, IReadOnlyCollection<string> repoIds, IReadOnlyCollection<string> hosts);
     /// <summary>The reservation rows of <paramref name="projectId"/> whose stored domain is <paramref name="host"/> in any stored form.</summary>
     public Task<List<RepoCustomDomain>> FindRepoCustomDomainsByHostAsync(string projectId, string host);
+    /// <summary>The project's domain reservations (one per repository and host): the custom domains its repositories use.</summary>
+    public Task<long> CountRepoCustomDomainsAsync(string projectId);
     public Task InsertRepoCustomDomainsAsync(IReadOnlyCollection<RepoCustomDomain> rows);
     public Task DeleteRepoCustomDomainsAsync(IReadOnlyCollection<string> itemIds);
     public Task<List<string>> GetProjectPeopleList(string tenantId);

@@ -64,14 +64,16 @@ namespace XUnitTest.Worker
 
         private static Build FinishedBuild() => new() { ItemId = "b1", RepoId = "r1", CreatedDate = Started.UtcDateTime, Events = new() };
 
-        private DriverUsageEvent SentEvent() => _calls.Single().Request.Events!.Single()!;
+        private IEnumerable<(BillingCallContext Context, UsageIngestRequest Request)> Sent(string code) => _calls.Where(c => c.Request.Events!.Single()!.Code == code);
+
+        private DriverUsageEvent SentEvent(string code = "build.finished") => Sent(code).Single().Request.Events!.Single()!;
 
         [Fact]
         public async Task SendsOneBuildFinishedEvent_WithTheMeterShape()
         {
             await Reporter().BuildFinishedAsync(FinishedBuild(), Tenant, "Succeeded", Finished);
 
-            var (context, request) = _calls.Single();
+            var (context, request) = Sent("build.finished").Single();
             context.Workspace.Should().Be("live");
             context.IdempotencyKey.Should().BeNull("the event id makes a retry a duplicate; a key would refuse a retry with other minutes");
             context.Actor.Should().Be("system:blocks-release");
@@ -94,6 +96,19 @@ namespace XUnitTest.Worker
         {
             await Reporter().BuildFinishedAsync(FinishedBuild(), Tenant, "Failed", Finished);
             SentEvent().Properties!["outcome"].GetString().Should().Be("failed");
+            Sent("release.deployed").Should().BeEmpty("a failed build deployed nothing");
+        }
+
+        [Fact]
+        public async Task ASucceededBuild_IsOneDeployment()
+        {
+            await Reporter().BuildFinishedAsync(FinishedBuild(), Tenant, "Succeeded", Finished);
+
+            var e = SentEvent("release.deployed");
+            e.EventId.Should().Be("b1-deployed");
+            e.Subject.Should().Be("ext:g-roup1");
+            e.Scope.Should().Be(Tenant.ToLowerInvariant());
+            e.Timestamp.Should().Be(Finished);
         }
 
         [Fact]
@@ -103,7 +118,7 @@ namespace XUnitTest.Worker
             await reporter.BuildFinishedAsync(FinishedBuild(), Tenant, "Succeeded", Finished);
             await reporter.BuildFinishedAsync(FinishedBuild(), Tenant, "Succeeded", Finished.AddMinutes(1));
 
-            _calls.Select(c => c.Request.Events!.Single()!.EventId).Should().Equal("b1", "b1");
+            _calls.Select(c => c.Request.Events!.Single()!.EventId).Should().Equal("b1-deployed", "b1", "b1-deployed", "b1");
             _calls.Should().OnlyContain(c => c.Context.IdempotencyKey == null);
         }
 
@@ -142,11 +157,11 @@ namespace XUnitTest.Worker
         }
 
         [Fact]
-        public async Task NoWorkspaceSetting_UsesTest()
+        public async Task NoWorkspaceSetting_UsesLive()
         {
             _settings = new();
             await Reporter().BuildFinishedAsync(FinishedBuild(), Tenant, "Succeeded", Finished);
-            _calls.Single().Context.Workspace.Should().Be("test");
+            _calls.Should().OnlyContain(c => c.Context.Workspace == "live");
         }
 
         [Fact]
@@ -188,7 +203,7 @@ namespace XUnitTest.Worker
         public async Task ABuildWithoutAStartTime_IsNotReported()
         {
             await Reporter().BuildFinishedAsync(new Build { ItemId = "b1", Events = new() }, Tenant, "Succeeded", Finished);
-            _calls.Should().BeEmpty();
+            Sent("build.finished").Should().BeEmpty();
             _logger.Entries.Should().Contain(e => e.Level == LogLevel.Warning);
         }
 

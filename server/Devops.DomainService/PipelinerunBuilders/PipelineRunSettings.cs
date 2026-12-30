@@ -27,6 +27,8 @@ public class PipelineRunSettings
     private string sonarQubeProjectKey;
     private string cliBuildEnv;
     private IReadOnlyDictionary<string, string> extraBuildArgs = new Dictionary<string, string>();
+    private bool blobDeploy;
+    private string? blobContainer;
 
     public PipelineRunSettings(IDictionary<string, object> root) => myDictionary = root;
 
@@ -51,6 +53,7 @@ public class PipelineRunSettings
         applyMemory();
         applySonarQube();
         applyBuildArgs();
+        applyBlobDeploy();
         return myDictionary;
     }
 
@@ -112,7 +115,8 @@ public class PipelineRunSettings
         var formattedAppName = Regex.Replace(appName, "[^a-zA-Z0-9]", "-", RegexOptions.None, RegexTimeout).ToLower().Trim()
                     .Trim('-')
                     .ToLower();
-        this.appName = formattedAppName.Substring(0, Math.Min(63, formattedAppName.Length));
+        // The cut can land right after a hyphen, and Kubernetes rejects a name that ends in one.
+        this.appName = StringFormatterService.Truncate(formattedAppName, 63);
         return this;
     }
 
@@ -196,6 +200,61 @@ public class PipelineRunSettings
         extraBuildArgs = buildArgs ?? new Dictionary<string, string>();
         Console.WriteLine($" Extra build args : {extraBuildArgs.Count}");
         return this;
+    }
+
+    /// <summary>
+    /// Deploys the app as a static site from blob storage instead of a pod. False leaves the run exactly as it was.
+    /// </summary>
+    /// <param name="enabled">Whether this run is a static deploy.</param>
+    /// <param name="container">
+    /// The app's own container, required when enabled. It must be unique per app and never change: a deploy deletes
+    /// every file in the container that is not in the new build, and without it the pipeline uses the first domain.
+    /// </param>
+    /// <exception cref="ArgumentException">The name is not a valid blob container name.</exception>
+    public PipelineRunSettings setBlobDeploy(bool enabled, string? container = null)
+    {
+        blobDeploy = enabled;
+        blobContainer = null;
+        if (!enabled)
+            return this;
+
+        var name = container?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (name.Length is < 3 or > 63 || !Regex.IsMatch(name, @"\A[a-z0-9]+(-[a-z0-9]+)*\z", RegexOptions.None, RegexTimeout))
+            throw new ArgumentException("A static deploy needs a valid storage container name.", nameof(container));
+        blobContainer = name;
+        return this;
+    }
+
+    /// <summary>
+    /// Added in code, never in the YAML asset: Tekton refuses a run whose taskRunSpecs name a task its pipeline does
+    /// not have, and the pipelines of the other environments do not have this one.
+    /// </summary>
+    private void applyBlobDeploy()
+    {
+        if (!blobDeploy)
+            return;
+
+        var spec = (IDictionary<object, object>)myDictionary["spec"];
+        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        {
+            ["name"] = "deployTarget",
+            ["value"] = "blob",
+        });
+        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        {
+            ["name"] = "blob-container",
+            ["value"] = blobContainer!,
+        });
+        ((IList<object>)spec["taskRunSpecs"]).Add(new Dictionary<object, object>
+        {
+            ["pipelineTaskName"] = PipeLineTaskConstants.BlobPublishTask,
+            ["taskServiceAccountName"] = "release-static-publisher",
+            ["computeResources"] = new Dictionary<object, object>
+            {
+                ["requests"] = new Dictionary<object, object> { ["memory"] = "2Gi", ["cpu"] = "1" },
+                ["limits"] = new Dictionary<object, object> { ["memory"] = "8Gi", ["cpu"] = "4" },
+            },
+        });
     }
 
     private void applyMetadataNamespace()

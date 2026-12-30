@@ -12,6 +12,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Worker.BuildUsage;
 using Worker.Configuration;
 using Worker.Consumers;
+using Worker.Polling;
 
 const string _serviceName = "blocks-release-worker";
 
@@ -46,7 +47,16 @@ IHostBuilder CreateHostBuilder(string[] args) =>
             // is first built, so the variable has to be present in the worker's environment.
             services.AddBlocksSecrets();
 
-            services.AddSingleton<IDeploymentHubService, HttpDeploymentHubService>();
+            // Follows PipelineRuns outside the queue handler (see BuildLogPollRunner). Registered before
+            // ConfigureWorker, so on shutdown the message worker stops receiving before unfinished follows are
+            // queued again (hosted services stop in reverse order).
+            services.AddSingleton(sp => new BuildLogPollRunner(
+                sp.GetRequiredService<IServiceScopeFactory>(),
+                sp.GetRequiredService<IMessageClient>(),
+                sp.GetRequiredService<ILogger<BuildLogPollRunner>>(),
+                BuildLogPollRunner.ReadMaxConcurrentPolls(sp.GetRequiredService<IConfiguration>())));
+            services.AddSingleton<IBuildLogPollRunner>(sp => sp.GetRequiredService<BuildLogPollRunner>());
+            services.AddHostedService(sp => sp.GetRequiredService<BuildLogPollRunner>());
 
             services.AddSingleton<IConsumer<PostBuildQueue>, PostBuildConsumer>();
             services.AddSingleton<IConsumer<LogNotificationQueue>, LogNotificationConsumer>();

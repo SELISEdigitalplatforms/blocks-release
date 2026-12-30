@@ -97,6 +97,38 @@ namespace XUnitTest.Devops.PipelinerunBuilders
         }
 
         [Fact]
+        public void SetAppName_CutRightAfterAHyphen_DropsTheHyphenAndKeepsTheNamespace()
+        {
+            var result = new PipelineRunSettings(BuildRoot())
+                .setAppName("sample-tool-main-exampleorganisation1-l3-react-examplecloudapp-campaign")
+                .setParamNamespace("user1", "https://github.com/exampleorganisation1/l3-react-examplecloudapp-campaign")
+                .build();
+
+            GetParamValue(result, "app-name").Should().Be("sample-tool-main-exampleorganisation1-l3-react-examplecloudapp");
+            GetParamValue(result, "namespace").Should().Be("sample-tool-main-exampleorganisation1-l3-react-examplecloudapp");
+        }
+
+        [Fact]
+        public void SetAppName_AnyNameLength_GivesNamesKubernetesAccepts()
+        {
+            // Growing the project name moves every hyphen of the full name across the 63-character cut.
+            for (var length = 1; length <= 70; length++)
+            {
+                var result = new PipelineRunSettings(BuildRoot())
+                    .setAppName($"{new string('p', length)}-main-org-l3-react-app-web")
+                    .setParamNamespace("user1", "https://github.com/org/l3-react-app-web")
+                    .build();
+
+                foreach (var param in new[] { "app-name", "namespace" })
+                {
+                    var name = GetParamValue(result, param).ToString();
+                    name.Length.Should().BeLessThanOrEqualTo(63);
+                    name.Should().MatchRegex("^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "{0} must be valid for a project name of {1} characters", param, length);
+                }
+            }
+        }
+
+        [Fact]
         public void SetAppName_Null_GeneratesUnknownName()
         {
             var root = BuildRoot();

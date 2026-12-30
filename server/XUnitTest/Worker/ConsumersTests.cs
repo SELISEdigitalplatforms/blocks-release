@@ -19,20 +19,21 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using Worker.Consumers;
+using Worker.Polling;
 using Xunit;
 using XUnitTest.Devops.Deployment;
 
 namespace XUnitTest.Worker
 {
     /// <summary>
-    /// Covers the three queue consumers. The RetrieveLog branches are deliberately not
-    /// exercised: they hand off to the LogRetrievalService polling loops, which run on a
-    /// five second cadence for up to thirty minutes.
+    /// Covers the three queue consumers. RetrieveLog only hands the follow to the poll runner (a mock
+    /// here) and returns; BuildLogPollRunnerTests covers the runner, LogRetrievalPollerTests the follow.
     /// </summary>
     public class ConsumersTests
     {
         private readonly DeploymentServiceFactory _f = new();
         private readonly Mock<ILogger<PostBuildConsumer>> _logger = new();
+        private readonly Mock<IBuildLogPollRunner> _pollRunner = new();
 
         private IServiceScopeFactory ScopeFactoryWith(IBuildRepository buildRepository)
         {
@@ -44,7 +45,7 @@ namespace XUnitTest.Worker
         }
 
         private PostBuildConsumer PostBuildConsumer(IBuildRepository buildRepository = null) =>
-            new(_logger.Object, ScopeFactoryWith(buildRepository ?? _f.BuildRepo.Object), _f.PipelineRunService());
+            new(_logger.Object, ScopeFactoryWith(buildRepository ?? _f.BuildRepo.Object), _f.PipelineRunService(), _pollRunner.Object);
 
         private static Tenant NewTenant() => new()
         {
@@ -83,6 +84,70 @@ namespace XUnitTest.Worker
 
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*No build found for pipeline run-1*");
+        }
+
+        [Fact]
+        public async Task PostBuildConsumer_RetrieveLog_HandsTheFollowToThePollRunnerAndReturns()
+        {
+            var build = new Build { ItemId = "build-1", ProjectId = "tenant-1", PipelineRunName = "run-1" };
+            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync(build);
+            PostBuildQueue? handedOver = null;
+            _pollRunner
+                .Setup(r => r.TryStartAsync(It.IsAny<PostBuildQueue>(), It.IsAny<Func<LogRetrievalService, Task>>()))
+                .Callback<PostBuildQueue, Func<LogRetrievalService, Task>>((message, _) => handedOver = message)
+                .ReturnsAsync(true);
+            var message = new PostBuildQueue
+            {
+                ProjectKey = "tenant-1",
+                PipelineRunName = "run-1",
+                PipelineType = PipelineTypes.RepoDeployment,
+                PipelineEventType = PipelineEventTypes.RetrieveLog
+            };
+
+            // The runner is a mock that never runs the follow: Consume returns without polling the PipelineRun.
+            await PostBuildConsumer().Consume(message);
+
+            handedOver.Should().BeSameAs(message);
+            _pollRunner.Verify(r => r.TryStartAsync(It.IsAny<PostBuildQueue>(), It.IsAny<Func<LogRetrievalService, Task>>()), Times.Once);
+            _f.CustomObjects.VerifyNoOtherCalls();
+        }
+
+        [Fact]
+        public async Task PostBuildConsumer_RetrieveLogWithoutBuild_DeadLettersAndStartsNothing()
+        {
+            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1")).ReturnsAsync((Build)null);
+
+            var act = () => PostBuildConsumer().Consume(new PostBuildQueue
+            {
+                ProjectKey = "tenant-1",
+                PipelineRunName = "run-1",
+                PipelineType = PipelineTypes.RepoDeployment,
+                PipelineEventType = PipelineEventTypes.RetrieveLog
+            });
+
+            await act.Should().ThrowAsync<InvalidOperationException>();
+            _pollRunner.Verify(r => r.TryStartAsync(It.IsAny<PostBuildQueue>(), It.IsAny<Func<LogRetrievalService, Task>>()), Times.Never);
+        }
+
+        [Fact]
+        public async Task PostBuildConsumer_DataGatewayRetrieveLog_HandsTheFollowToThePollRunner()
+        {
+            _pollRunner
+                .Setup(r => r.TryStartAsync(It.IsAny<PostBuildQueue>(), It.IsAny<Func<LogRetrievalService, Task>>()))
+                .ReturnsAsync(true);
+
+            await PostBuildConsumer().Consume(new PostBuildQueue
+            {
+                ProjectKey = "tenant-1",
+                PipelineRunName = "dg-run-1",
+                PipelineType = PipelineTypes.DataGatewayPipeline,
+                PipelineEventType = PipelineEventTypes.RetrieveLog
+            });
+
+            _pollRunner.Verify(r => r.TryStartAsync(
+                It.Is<PostBuildQueue>(m => m.PipelineRunName == "dg-run-1" && m.PipelineType == PipelineTypes.DataGatewayPipeline),
+                It.IsAny<Func<LogRetrievalService, Task>>()), Times.Once);
+            _f.BuildRepo.Verify(b => b.GetBuildByPipelineRunName(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
         }
 
         [Fact]

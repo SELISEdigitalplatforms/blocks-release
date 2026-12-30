@@ -36,10 +36,6 @@ spec:
         operator: "Equal"
         value: "spot"
         effect: "NoSchedule"
-    hostAliases:
-    - ip: "51.103.175.23" # The public IP you found with nslookup
-      hostnames:
-      - "api-dt.seliseblocks.com"
   taskRunSpecs:
   - pipelineTaskName: fetch-source
     taskServiceAccountName: default

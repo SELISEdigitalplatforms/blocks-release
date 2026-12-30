@@ -40,6 +40,8 @@ createRoot(document.getElementById("root")!).render(
                     dark: "/Logo_Dark.svg",
                     light: "/Logo_Light.svg",
                   },
+                  // Platform banners that a platform admin targets at blocks-release (genesis-os 4.5.5+).
+                  platformBanners: true,
                 }}
               >
                 {/* Temporary: Blocks OS merge announcement (until 20 Dec 2026). */}

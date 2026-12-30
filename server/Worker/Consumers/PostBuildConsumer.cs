@@ -5,6 +5,7 @@ using Devops.DomainService.AnalyticsTool.Services.Sca;
 using Devops.DomainService.Deployment.Interfaces;
 using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.Shared.Models;
+using Worker.Polling;
 
 namespace Worker.Consumers
 {
@@ -13,15 +14,22 @@ namespace Worker.Consumers
         private readonly ILogger<PostBuildConsumer> _logger;
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly PipelineRunService _pipelineRunService;
+        private readonly IBuildLogPollRunner _pollRunner;
 
+        /// <param name="pollRunner">
+        /// Takes the RetrieveLog follows, which last as long as the PipelineRun: this handler only hands them over, so
+        /// the message is completed at once and never holds one of the worker's concurrent calls.
+        /// </param>
         public PostBuildConsumer(
             ILogger<PostBuildConsumer> logger,
             IServiceScopeFactory scopeFactory,
-            PipelineRunService pipelineRunService)
+            PipelineRunService pipelineRunService,
+            IBuildLogPollRunner pollRunner)
         {
             _logger = logger;
             _scopeFactory = scopeFactory;
             _pipelineRunService = pipelineRunService;
+            _pollRunner = pollRunner;
         }
 
         public async Task Consume(PostBuildQueue task)
@@ -32,15 +40,14 @@ namespace Worker.Consumers
                     $"Received message from queue for project {task.ProjectKey}, pipeline {task.PipelineRunName}, event {task.PipelineEventType}, pipeline type {task.PipelineEventType}");
 
                 using var scope = _scopeFactory.CreateScope();
-                var logRetrievalService = scope.ServiceProvider.GetRequiredService<LogRetrievalService>();
 
                 if (task.PipelineType == PipelineTypes.RepoDeployment)
                 {
-                    await HandleRepoDeployment(task, scope.ServiceProvider, logRetrievalService);
+                    await HandleRepoDeployment(task, scope.ServiceProvider);
                 }
                 else if (task.PipelineType == PipelineTypes.DataGatewayPipeline)
                 {
-                    await HandleDataGatewayPipeline(task, logRetrievalService);
+                    await HandleDataGatewayPipeline(task);
                 }
                 else
                 {
@@ -55,7 +62,7 @@ namespace Worker.Consumers
             }
         }
 
-        private async Task HandleRepoDeployment(PostBuildQueue task, IServiceProvider services, LogRetrievalService logRetrievalService)
+        private async Task HandleRepoDeployment(PostBuildQueue task, IServiceProvider services)
         {
             if (string.IsNullOrWhiteSpace(task.ProjectKey) || string.IsNullOrWhiteSpace(task.PipelineRunName))
                 throw new InvalidOperationException("Repo deployment message has no target tenant or pipeline run.");
@@ -74,7 +81,7 @@ namespace Worker.Consumers
             switch (task.PipelineEventType)
             {
                 case PipelineEventTypes.RetrieveLog:
-                    await logRetrievalService.CheckPodLogsAsync(build);
+                    await _pollRunner.TryStartAsync(task, service => service.CheckPodLogsAsync(build));
                     break;
 
                 case PipelineEventTypes.RetrieveDependencyTrackId when build.ScaReport is { } scaReport:
@@ -104,12 +111,12 @@ namespace Worker.Consumers
             }
         }
 
-        private async Task HandleDataGatewayPipeline(PostBuildQueue task, LogRetrievalService logRetrievalService)
+        private async Task HandleDataGatewayPipeline(PostBuildQueue task)
         {
             switch (task.PipelineEventType)
             {
                 case PipelineEventTypes.RetrieveLog:
-                    await logRetrievalService.CheckDataGatewayLog(task.PipelineRunName, task.ProjectKey);
+                    await _pollRunner.TryStartAsync(task, service => service.CheckDataGatewayLog(task.PipelineRunName, task.ProjectKey));
                     break;
                 case PipelineEventTypes.DeletePipeLine:
                     await _pipelineRunService.DeletePipelineRunAsync(task.PipelineRunName);

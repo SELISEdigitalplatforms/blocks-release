@@ -28,6 +28,7 @@ public class PipelineRunSettings
     private string cliBuildEnv;
     private IReadOnlyDictionary<string, string> extraBuildArgs = new Dictionary<string, string>();
     private bool blobDeploy;
+    private string? blobContainer;
 
     public PipelineRunSettings(IDictionary<string, object> root) => myDictionary = root;
 
@@ -203,9 +204,23 @@ public class PipelineRunSettings
     /// <summary>
     /// Deploys the app as a static site from blob storage instead of a pod. False leaves the run exactly as it was.
     /// </summary>
-    public PipelineRunSettings setBlobDeploy(bool enabled)
+    /// <param name="enabled">Whether this run is a static deploy.</param>
+    /// <param name="container">
+    /// The app's own container, required when enabled. It must be unique per app and never change: a deploy deletes
+    /// every file in the container that is not in the new build, and without it the pipeline uses the first domain.
+    /// </param>
+    /// <exception cref="ArgumentException">The name is not a valid blob container name.</exception>
+    public PipelineRunSettings setBlobDeploy(bool enabled, string? container = null)
     {
         blobDeploy = enabled;
+        blobContainer = null;
+        if (!enabled)
+            return this;
+
+        var name = container?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (name.Length is < 3 or > 63 || !Regex.IsMatch(name, @"\A[a-z0-9]+(-[a-z0-9]+)*\z", RegexOptions.None, RegexTimeout))
+            throw new ArgumentException("A static deploy needs a valid storage container name.", nameof(container));
+        blobContainer = name;
         return this;
     }
 
@@ -223,6 +238,11 @@ public class PipelineRunSettings
         {
             ["name"] = "deployTarget",
             ["value"] = "blob",
+        });
+        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        {
+            ["name"] = "blob-container",
+            ["value"] = blobContainer!,
         });
         ((IList<object>)spec["taskRunSpecs"]).Add(new Dictionary<object, object>
         {

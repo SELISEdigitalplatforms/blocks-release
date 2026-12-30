@@ -237,7 +237,7 @@ namespace Devops.DomainService.Deployment.Services
                     .setAccessToken(accessToken)
                     .setSonarQubeProjectKey(repo.RepoName)
                     .setCliBuildEnv(repo.Branch)
-                    .setBlobDeploy(IsBlobDeploy(repo))
+                    .setBlobDeploy(IsBlobDeploy(repo), repo.ItemId)
                     .setExtraBuildArgs(await LoadRepoBuildArgsAsync(repo, tenantId, blocksUserId));
 
                 var pipelineRunData = pipelineRunSettings.build();

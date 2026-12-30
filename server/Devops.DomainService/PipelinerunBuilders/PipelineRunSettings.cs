@@ -8,6 +8,7 @@ namespace Devops.DomainService.PipelinerunBuilders;
 
 public class PipelineRunSettings
 {
+    private const string ParamsKey = "params";
     private IDictionary<string, object> myDictionary;
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(2);
     private static readonly IDeserializer _deser = new DeserializerBuilder()
@@ -235,12 +236,12 @@ public class PipelineRunSettings
             return;
 
         var spec = (IDictionary<object, object>)myDictionary["spec"];
-        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        ((IList<object>)spec[ParamsKey]).Add(new Dictionary<object, object>
         {
             ["name"] = "deployTarget",
             ["value"] = "blob",
         });
-        ((IList<object>)spec["params"]).Add(new Dictionary<object, object>
+        ((IList<object>)spec[ParamsKey]).Add(new Dictionary<object, object>
         {
             ["name"] = "blob-container",
             ["value"] = blobContainer!,
@@ -390,7 +391,7 @@ public class PipelineRunSettings
         specObj is not IDictionary<object, object> spec)
             throw new InvalidDataException("YAML has no spec section.");
 
-        if (!spec.TryGetValue("params", out var listObj) ||
+        if (!spec.TryGetValue(ParamsKey, out var listObj) ||
             listObj is not IList<object> paramList)
             throw new InvalidDataException("YAML has no spec.params list.");
 
@@ -412,7 +413,7 @@ public class PipelineRunSettings
             specObj is not IDictionary<object, object> spec)
             throw new InvalidDataException("YAML has no spec section.");
 
-        if (!spec.TryGetValue("params", out var listObj) ||
+        if (!spec.TryGetValue(ParamsKey, out var listObj) ||
             listObj is not IList<object> paramList)
             throw new InvalidDataException("YAML has no spec.params list.");
 

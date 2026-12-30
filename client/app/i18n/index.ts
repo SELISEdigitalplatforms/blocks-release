@@ -3,16 +3,16 @@
  * localization service.
  *
  * - `release.deployment.alerts` (26 keys): cross-modules/deployment/components/alert
- * - `release.deployment.details` (84 keys): cross-modules/deployment/components/deployment-details (except tabs), utils/deployment-logs
+ * - `release.deployment.details` (91 keys): cross-modules/deployment/components/deployment-details (except tabs), utils/deployment-logs
  * - `release.deployment.home` (33 keys): cross-modules/deployment/components/deployment-home
- * - `release.deployment.pages` (39 keys): cross-modules/deployment/pages
- * - `release.deployment.scans` (147 keys): cross-modules/deployment/components/deployment-details/tabs, utils/sast-metrics
- * - `release.deployment.secrets` (88 keys): cross-modules/deployment/components/repo-secrets
- * - `release.deployment.shared` (33 keys): cross-modules/deployment/components/deployment-steps, models, constants
+ * - `release.deployment.pages` (43 keys): cross-modules/deployment/pages
+ * - `release.deployment.scans` (149 keys): cross-modules/deployment/components/deployment-details/tabs, utils/sast-metrics
+ * - `release.deployment.secrets` (89 keys): cross-modules/deployment/components/repo-secrets
+ * - `release.deployment.shared` (44 keys): cross-modules/deployment/components/deployment-steps, models, constants
  * - `release.idp` (46 keys): cross-modules/idp, cross-modules/communication, components/blocks-login-page
  * - `release.launcher` (158 keys): components/blocks-app-launcher, constants/blocks-products
  * - `release.shared` (157 keys): components (all except login/launcher), hooks, layouts, pages, routes, lib, constants, ui-kits
- * Total: 811 keys.
+ * Total: 836 keys.
  */
 // English text of every module, registered before the first render.
 import { registerTranslations } from "@seliseblocks/genesis-os";

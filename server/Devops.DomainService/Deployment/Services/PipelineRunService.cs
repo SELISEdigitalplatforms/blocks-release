@@ -129,13 +129,13 @@ namespace Devops.DomainService.Deployment.Services
 
 
         /// <summary>
-        /// BlobDeployRepoIds: comma-separated Repo ItemIds deployed as a static site from blob. Set it only where the
-        /// Tekton pipeline has the release-static-publish task (today: dev). Missing or empty = every app gets a pod.
+        /// What the UI shows of the repository's deploy target. See <see cref="DeployTargets"/> for the rules and settings.
         /// </summary>
-        private bool IsBlobDeploy(Repo repo) =>
-            (_configuration["BlobDeployRepoIds"] ?? string.Empty)
-                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                .Contains(repo.ItemId, StringComparer.OrdinalIgnoreCase);
+        public DeployTargetInfo DescribeDeployTarget(Repo repo) => DeployTargets.Describe(repo, _configuration);
+
+        /// <summary>The target a deploy of this repository uses, or why it must not start.</summary>
+        public DeployTargetDecision DecideDeployTarget(Repo repo, string? requested) =>
+            DeployTargets.Decide(repo, requested, _configuration);
 
         private async Task<object?> SubmitKubernetesAsync(
         object resourceObject,
@@ -237,7 +237,7 @@ namespace Devops.DomainService.Deployment.Services
                     .setAccessToken(accessToken)
                     .setSonarQubeProjectKey(repo.RepoName)
                     .setCliBuildEnv(repo.Branch)
-                    .setBlobDeploy(IsBlobDeploy(repo), repo.ItemId)
+                    .setBlobDeploy(DeployTargets.IsBlob(repo.DeployTarget), DeployTargets.BlobContainerOf(repo))
                     .setExtraBuildArgs(await LoadRepoBuildArgsAsync(repo, tenantId, blocksUserId));
 
                 var pipelineRunData = pipelineRunSettings.build();

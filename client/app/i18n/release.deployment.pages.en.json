@@ -26,6 +26,7 @@
   "REPO_DETAILS.DEPLOYMENT_STARTED_TITLE": "Deployment Started",
   "REPO_DETAILS.DEPLOYMENT_STATUS": "Deployment Status",
   "REPO_DETAILS.DEPLOYMENT_TYPE": "Deployment Type",
+  "REPO_DETAILS.DEPLOYS_AS": "Deploys As",
   "REPO_DETAILS.DEPLOYS_TO": "Deploys To",
   "REPO_DETAILS.DEPLOY_NOW": "Deploy Now",
   "REPO_DETAILS.GO_BACK": "Go Back",

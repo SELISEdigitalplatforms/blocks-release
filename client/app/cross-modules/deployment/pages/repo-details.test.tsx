@@ -330,6 +330,34 @@ describe("RepoDetails page", () => {
     expect(screen.getByText("Deployment Information")).toBeInTheDocument();
   });
 
+  it.each([
+    { isLocked: false, dialog: "Configure Deployment" },
+    { isLocked: true, dialog: null },
+  ])("asks for the deploy target again only while it is open (locked: $isLocked)", ({ isLocked, dialog }) => {
+    vi.mocked(useGetRepoDetails).mockReturnValue({
+      data: {
+        data: {
+          repo: { ...baseRepo },
+          build: [makeBuild({ status: "Failed" })],
+          deployTarget: { target: "blob", isLocked, staticAvailable: true },
+        },
+        isSuccess: true,
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    } as never);
+    renderWithProviders(<RepoDetails />, {
+      route: "/app/deployment/repo/r1?tab=details",
+      nuqs: true,
+    });
+    expect(screen.getByText("Static site")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Deploy" }));
+    if (dialog) expect(screen.getByText(dialog)).toBeInTheDocument();
+    else expect(screen.queryByText("Configure Deployment")).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
   it("switches tabs through the mobile select", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     vi.mocked(useGetRepoDetails).mockReturnValue({

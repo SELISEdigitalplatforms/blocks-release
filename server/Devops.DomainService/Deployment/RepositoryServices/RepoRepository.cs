@@ -351,7 +351,9 @@ public class RepoRepository : IRepoRepository
         if (filter is null) return false;
         var update = Builders<Repo>.Update
             .Set(r => r.DeployedNamespace, null)
-            .Set(r => r.LastDeploymentStatus, lastDeploymentStatus);
+            .Set(r => r.LastDeploymentStatus, lastDeploymentStatus)
+            // The user may choose again. DeployTarget itself stays, so a later push deploys the same way.
+            .Set(r => r.DeployTargetLocked, false);
 
         var result = await collection.UpdateOneAsync(filter, update);
         return result.MatchedCount == 1;
@@ -639,6 +641,18 @@ public class RepoRepository : IRepoRepository
         // DependencyTrack sibling above checks both because it is only ever called with a value
         // that differs; this one is reached on the create path where a retry can repeat the id.
         var result = await collection.UpdateOneAsync(filter, update);
+        return result.MatchedCount == 1;
+    }
+
+    public async Task<bool> LockDeployTargetAsync(string repoId, string tenantId)
+    {
+        var collection = _dbContextProvider.GetDatabase(tenantId).GetCollection<Repo>(ReposCollection);
+        var filter = await _access.EditFilterAsync(ReleaseSchemas.Repo,
+            Builders<Repo>.Filter.Eq(r => r.ItemId, repoId), "RepoRepository.LockDeployTarget", tenantId);
+        if (filter is null) return false;
+
+        // MatchedCount only: every later success locks a repository that is already locked.
+        var result = await collection.UpdateOneAsync(filter, Builders<Repo>.Update.Set(r => r.DeployTargetLocked, true));
         return result.MatchedCount == 1;
     }
 

@@ -1,6 +1,7 @@
 using Blocks.Genesis.Entities.Release;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Threading;
 using System.Text.Json;
@@ -9,6 +10,8 @@ using Api.Controllers;
 using Blocks.Genesis;
 using Devops.DomainService.DataGatewayDeployment.Services;
 using Devops.DomainService.Deployment.Entities;
+using Devops.DomainService.Deployment.Interfaces;
+using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.Deployment.Models.Request;
 using Devops.DomainService.Shared.Entities;
 using Devops.DomainService.Deployment.Models.Response;
@@ -344,6 +347,24 @@ namespace XUnitTest.Api.Controllers
 
             var json = Serialize(((OkObjectResult)result).Value);
             json.Should().Contain("\"totalCount\":42");
+        }
+
+        // The dialog and the repository page read the static site / container choice from here.
+        [Fact]
+        public async Task GetRepoDetails_ReturnsTheDeployTarget_WithoutAnotherRead()
+        {
+            _f.Config[DeployTargets.EnabledSetting] = "true";
+            _f.RepoRepo.Setup(r => r.GetRepoForView("repo-1"))
+                       .ReturnsAsync(new Repo { ItemId = "repo-1", DeployTarget = "blob", DeployTargetLocked = true });
+
+            var result = await CreateController().GetRepoDetails("repo-1");
+
+            Serialize(((OkObjectResult)result).Value).Should()
+                .Contain("\"deployTarget\":{\"target\":\"blob\",\"isLocked\":true,\"staticAvailable\":true}");
+            _f.RepoRepo.Invocations.Select(i => i.Method.Name).Should().BeEquivalentTo(
+                nameof(IRepoRepository.GetRepoForView), nameof(IRepoRepository.GetRepoBuildList), nameof(IRepoRepository.GetRepoBuildCount));
+            _f.BuildRepo.Invocations.Should().BeEmpty();
+            _f.CustomObjects.Invocations.Should().BeEmpty();
         }
 
         // A total counted over a different filter than the page is how a client ends up

@@ -115,7 +115,8 @@ public class PipelineRunSettings
         var formattedAppName = Regex.Replace(appName, "[^a-zA-Z0-9]", "-", RegexOptions.None, RegexTimeout).ToLower().Trim()
                     .Trim('-')
                     .ToLower();
-        this.appName = formattedAppName.Substring(0, Math.Min(63, formattedAppName.Length));
+        // The cut can land right after a hyphen, and Kubernetes rejects a name that ends in one.
+        this.appName = StringFormatterService.Truncate(formattedAppName, 63);
         return this;
     }
 

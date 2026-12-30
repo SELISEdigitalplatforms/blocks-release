@@ -101,6 +101,20 @@ public sealed class DeployTargetsTests : IDisposable
         return (result.IsSuccess, result.Message);
     }
 
+    /// <summary>One build whose stored status is not final; <paramref name="tektonStatus"/> is what Tekton says about its run.</summary>
+    private void UnfinishedBuild(string tektonStatus)
+    {
+        _f.BuildRepo.Setup(b => b.GetBuilds("Repo-1", Tenant)).ReturnsAsync(
+            [new Build { PipelineRunName = "run-1", Status = "Running" }, new Build { PipelineRunName = "run-0", Status = EventStatus.SUCCEEDED }]);
+        _f.CustomObjects.Setup(c => c.GetNamespacedCustomObjectWithHttpMessagesAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), "run-1",
+                It.IsAny<IReadOnlyDictionary<string, IReadOnlyList<string>>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new k8s.Autorest.HttpOperationResponse<object>
+            {
+                Body = new { status = new { conditions = new[] { new { status = tektonStatus } } } },
+            });
+    }
+
     [Fact]
     public async Task DeploySavesTheChoiceItsContainerAndTheBuildSnapshot()
     {
@@ -146,5 +160,41 @@ public sealed class DeployTargetsTests : IDisposable
         _saved.Should().BeNull();
         _f.CustomObjects.Invocations.Should().BeEmpty();
         _f.Webhook.Invocations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ChoiceCannotChangeWhileADeployRuns()
+    {
+        UnfinishedBuild("Unknown");
+        var repo = NewRepo("k8s");
+
+        var (ok, message) = await Deploy(repo, "blob");
+
+        ok.Should().BeFalse();
+        message.Should().Be(DeployTargets.RunningMessage);
+        repo.DeployTarget.Should().Be("k8s");
+        _saved.Should().BeNull();
+        _f.CustomObjects.Invocations.Should().ContainSingle("only the unfinished run is looked up, and nothing is started");
+    }
+
+    [Fact]
+    public async Task BuildWithoutAFinalStatusDoesNotBlockTheChoiceOnceItsRunHasEnded()
+    {
+        UnfinishedBuild("False");
+
+        var (ok, message) = await Deploy(NewRepo("k8s"), "blob");
+
+        ok.Should().BeTrue(message);
+        _saved!.DeployTarget.Should().Be("blob");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("blob")]
+    public async Task UnchangedChoiceDoesNotLookUpBuilds(string? requested)
+    {
+        (await Deploy(NewRepo("blob"), requested)).Ok.Should().BeTrue();
+
+        _f.BuildRepo.Verify(b => b.GetBuilds(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 }

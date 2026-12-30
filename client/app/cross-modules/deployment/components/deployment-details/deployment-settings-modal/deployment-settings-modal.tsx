@@ -27,9 +27,9 @@ import {
 import { toast } from "@/hooks/use-toast";
 import {
   DEPLOYMENT_OPTIONS,
-  DEPLOY_TARGET_OPTIONS,
   DOMAIN_OPTIONS,
 } from "@blocks-deployment/models/deployment-settings";
+import { DeployTargetField } from "./deploy-target-field";
 import { hasCustomDomain } from "@blocks-deployment/utils/custom-domain.utils";
 import {
   webhookRefusalText,
@@ -83,10 +83,6 @@ const DeploymentSettingsModal = ({
   const domainOptionLabels: Record<string, string> = {
     both: t("DEPLOYMENT_SETTINGS_MODAL.DOMAIN_BOTH"),
     custom: t("DEPLOYMENT_SETTINGS_MODAL.DOMAIN_CUSTOM"),
-  };
-  const targetHints: Record<DeployTarget, string> = {
-    blob: t("DEPLOYMENT_SETTINGS_MODAL.TARGET_STATIC_HINT"),
-    k8s: t("DEPLOYMENT_SETTINGS_MODAL.TARGET_CONTAINER_HINT"),
   };
   const [deploymentData, setDeploymentData] = useState<DeploymentFormData>({
     customDomain: "",
@@ -380,63 +376,13 @@ const DeploymentSettingsModal = ({
             </RadioGroup>
           </div>
 
-          {showTarget && (
-            <div className="w-full">
-              <p
-                id="deploy-target-heading"
-                className="mb-3 block text-sm font-medium">
-                {t("DEPLOYMENT_SETTINGS_MODAL.TARGET")}
-              </p>
-              {canChooseTarget ? (
-                <RadioGroup
-                  aria-labelledby="deploy-target-heading"
-                  value={selectedTarget}
-                  onValueChange={(value) =>
-                    updateFormData("deployTarget", value as DeployTarget)
-                  }
-                  className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {DEPLOY_TARGET_OPTIONS.map((option) => (
-                    <div
-                      key={option.value}
-                      className="flex items-start space-x-2">
-                      <RadioGroupItem
-                        value={option.value}
-                        id={`deploy-target-${option.value}`}
-                        aria-describedby={`deploy-target-${option.value}-hint`}
-                        checked={selectedTarget === option.value}
-                      />
-                      <div>
-                        <label
-                          htmlFor={`deploy-target-${option.value}`}
-                          className="text-sm">
-                          {option.label}
-                        </label>
-                        <p
-                          id={`deploy-target-${option.value}-hint`}
-                          className="text-xs text-low-emphasis">
-                          {targetHints[option.value]}
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                </RadioGroup>
-              ) : (
-                <p className="text-sm">
-                  {
-                    DEPLOY_TARGET_OPTIONS.find(
-                      (option) => option.value === targetInfo?.target,
-                    )?.label
-                  }
-                </p>
-              )}
-              <p className="mt-2 text-xs text-low-emphasis">
-                {canChooseTarget && t("DEPLOYMENT_SETTINGS_MODAL.TARGET_CHOOSE_HINT")}
-                {!canChooseTarget &&
-                  (targetInfo?.isLocked
-                    ? t("DEPLOYMENT_SETTINGS_MODAL.TARGET_LOCKED_HINT")
-                    : t("DEPLOYMENT_SETTINGS_MODAL.TARGET_OPEN_HINT"))}
-              </p>
-            </div>
+          {targetInfo && showTarget && (
+            <DeployTargetField
+              info={targetInfo}
+              canChoose={canChooseTarget}
+              selected={selectedTarget}
+              onSelect={(target) => updateFormData("deployTarget", target)}
+            />
           )}
 
           {showDomainOption && (

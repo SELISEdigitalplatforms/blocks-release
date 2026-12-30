@@ -85,22 +85,12 @@ public class BuildService : IBuildService
                     && !string.Equals(repo.ProjectId, targetTenantId, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException("The repository does not belong to the requested project tenant.");
 
-            var blocksContext = BlocksContext.GetContext();
             var tenantId = targetTenantId;
-            var blocksUserId = string.Equals(blocksContext?.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
-                && !string.IsNullOrWhiteSpace(blocksContext?.UserId)
-                    ? blocksContext.UserId
-                    : repo.CreatedBy;
+            var blocksUserId = BuildUserId(repo, tenantId);
             // The static site / container choice first: a refusal changes nothing.
-            var target = _pipelineRunService.DecideDeployTarget(repo, deployMode.RequestedTarget);
-            var targetRefusal = target.Refusal
-                ?? (target.IsChange && await HasRunningBuild(repo.ItemId, tenantId) ? DeployTargets.RunningMessage : null);
+            var targetRefusal = await ApplyDeployTargetAsync(repo, deployMode.RequestedTarget, tenantId);
             if (targetRefusal is not null)
                 return new BuildResponse { Message = targetRefusal, IsSuccess = false, StatusCode = HttpStatusCode.BadRequest };
-            // On the in-memory repository: the run reads it, and the deploy writes the repository back whole. The lock is
-            // carried over for repositories from before the choice, which look unlocked as soon as they have a target.
-            repo.DeployTarget = target.Target;
-            repo.DeployTargetLocked = target.IsLocked;
             // Rules on the repo first, so a refused repo leaves no namespace, pipeline or GitHub webhook behind.
             await _repoRepository.CheckRepoAsync(repo, tenantId);
             // The GitHub webhook matches the deployment mode before anything starts: a refusal starts nothing.
@@ -180,6 +170,34 @@ public class BuildService : IBuildService
                 Warning = modeStep.Warning
             };
         }
+    }
+
+    /// <summary>The signed-in user when they act in this tenant, otherwise the repository's creator (pushes).</summary>
+    private static string BuildUserId(Repo repo, string tenantId)
+    {
+        var blocksContext = BlocksContext.GetContext();
+        return string.Equals(blocksContext?.TenantId, tenantId, StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(blocksContext?.UserId)
+                ? blocksContext.UserId
+                : repo.CreatedBy;
+    }
+
+    /// <summary>
+    /// Puts the deploy target on the in-memory repository: the run reads it, and the deploy writes the repository back
+    /// whole. Returns why the deploy must not start, or null; a refused repository is left as it was.
+    /// </summary>
+    private async Task<string?> ApplyDeployTargetAsync(Repo repo, string? requestedTarget, string tenantId)
+    {
+        var target = _pipelineRunService.DecideDeployTarget(repo, requestedTarget);
+        if (target.Refusal is not null)
+            return target.Refusal;
+        if (target.IsChange && await HasRunningBuild(repo.ItemId, tenantId))
+            return DeployTargets.RunningMessage;
+
+        repo.DeployTarget = target.Target;
+        // Carried over for repositories from before the choice, which look unlocked as soon as they have a target.
+        repo.DeployTargetLocked = target.IsLocked;
+        return null;
     }
 
     /// <summary>A deploy that failed after switching Git based deployment on says so: the switch stays (C14).</summary>

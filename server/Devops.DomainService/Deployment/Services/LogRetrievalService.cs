@@ -631,6 +631,10 @@ public class LogRetrievalService
                         LastDeploymentStatus = finalStatus
                     };
                     await _repoRepository.UpdateRepo(repoUpdate, tenantId);
+                    // From the first success on, the user can no longer switch between static site and container.
+                    if (finalStatus == EventStatus.SUCCEEDED && !repo.DeployTargetLocked
+                        && !await _repoRepository.LockDeployTargetAsync(repo.ItemId, tenantId))
+                        Console.WriteLine($"The deploy target of repository {repo.ItemId} was not locked.");
                 }
 
                 var succeeded = finalStatus == EventStatus.SUCCEEDED;

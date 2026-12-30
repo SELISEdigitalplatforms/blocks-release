@@ -546,6 +546,22 @@ namespace XUnitTest.Devops.Deployment
                 "tenant-1"), Times.Once);
         }
 
+        [Theory]
+        [InlineData(EventStatus.SUCCEEDED, false, 1)]
+        [InlineData(EventStatus.SUCCEEDED, true, 0)]
+        [InlineData(EventStatus.FAILED, false, 0)]
+        public async Task OnlyTheFirstSuccessLocksTheDeployTarget(string outcome, bool alreadyLocked, int locks)
+        {
+            _f.BuildRepo.Setup(b => b.GetBuildByPipelineRunName("run-1", "tenant-1"))
+                .ReturnsAsync(new Build { ItemId = "build-1", RepoId = "repo-1" });
+            _f.RepoRepo.Setup(r => r.GetRepo("repo-1", "tenant-1"))
+                .ReturnsAsync(new Repo { ItemId = "repo-1", DeployTarget = "blob", DeployTargetLocked = alreadyLocked });
+
+            await _f.LogRetrievalService().UpdateDeploymentStatus("run-1", "tenant-1", outcome);
+
+            _f.RepoRepo.Verify(r => r.LockDeployTargetAsync("repo-1", "tenant-1"), Times.Exactly(locks));
+        }
+
         [Fact]
         public async Task UpdateDeploymentStatus_NonSucceededStatus_MarksFailed()
         {

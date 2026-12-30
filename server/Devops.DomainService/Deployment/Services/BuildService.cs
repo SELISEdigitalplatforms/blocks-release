@@ -66,7 +66,7 @@ public class BuildService : IBuildService
     /// Whether a build runs the deployment-mode step first, and the mode the caller asked for. Deploys asked for by a
     /// user (run-build, manual) do; push-triggered builds do not, so they never call GitHub (budget P6).
     /// </summary>
-    private sealed record DeployMode(bool Apply, string? RequestedType)
+    private sealed record DeployMode(bool Apply, string? RequestedType, string? RequestedTarget = null)
     {
         public static readonly DeployMode None = new(false, null);
     }
@@ -91,6 +91,16 @@ public class BuildService : IBuildService
                 && !string.IsNullOrWhiteSpace(blocksContext?.UserId)
                     ? blocksContext.UserId
                     : repo.CreatedBy;
+            // The static site / container choice first: a refusal changes nothing.
+            var target = _pipelineRunService.DecideDeployTarget(repo, deployMode.RequestedTarget);
+            var targetRefusal = target.Refusal
+                ?? (target.IsChange && await HasRunningBuild(repo.ItemId, tenantId) ? DeployTargets.RunningMessage : null);
+            if (targetRefusal is not null)
+                return new BuildResponse { Message = targetRefusal, IsSuccess = false, StatusCode = HttpStatusCode.BadRequest };
+            // On the in-memory repository: the run reads it, and the deploy writes the repository back whole. The lock is
+            // carried over for repositories from before the choice, which look unlocked as soon as they have a target.
+            repo.DeployTarget = target.Target;
+            repo.DeployTargetLocked = target.IsLocked;
             // Rules on the repo first, so a refused repo leaves no namespace, pipeline or GitHub webhook behind.
             await _repoRepository.CheckRepoAsync(repo, tenantId);
             // The GitHub webhook matches the deployment mode before anything starts: a refusal starts nothing.
@@ -473,6 +483,7 @@ public class BuildService : IBuildService
             // A snapshot of the domains this build deploys to; null when the repository has no list.
             CustomDeploymentUrls = repo.CustomDeploymentUrls is { Count: > 0 } urls ? [.. urls] : null,
             IsCustomDomainOnly = repo.IsCustomDomainOnly,
+            DeployTarget = repo.DeployTarget,
             ProjectId = repo.ProjectId,
             ProjectName = repo.ProjectName,
             // The Worker fills these in from the build's own scans once the pipeline finishes.
@@ -532,6 +543,28 @@ public class BuildService : IBuildService
     }
 
 
+    public DeployTargetInfo GetDeployTarget(Repo repo) => _pipelineRunService.DescribeDeployTarget(repo);
+
+    /// <summary>
+    /// Whether a deploy of this repository is running now. Asks Tekton for every build without a final status, because
+    /// a build whose status was never finished would otherwise look like it runs forever.
+    /// </summary>
+    private async Task<bool> HasRunningBuild(string repoId, string tenantId)
+    {
+        var builds = await _buildRepository.GetBuilds(repoId, tenantId) ?? [];
+        foreach (var name in builds
+            .Where(build => !string.IsNullOrWhiteSpace(build.PipelineRunName)
+                            && !PipeLineTaskConstants.TermialStatus.Contains(build.Status, StringComparer.OrdinalIgnoreCase))
+            .Select(build => build.PipelineRunName))
+        {
+            var (isRunning, _) = await _pipelineRunService.IsPipelineRunRunningAsync(name);
+            if (isRunning)
+                return true;
+        }
+
+        return false;
+    }
+
     public async Task<BuildResponse> ManualBuild(RepoBuildRequest request)
     {
         Repo repo = await _repoRepository.GetRepo(request.RepoId);
@@ -550,7 +583,7 @@ public class BuildService : IBuildService
                 deploymentType = repo.DeploymentType
             };
             return await Build(buildRequest, repo, repo.ProjectId ?? BlocksContext.GetContext()?.TenantId,
-                new DeployMode(true, request.DeploymentType));
+                new DeployMode(true, request.DeploymentType, request.DeployTarget));
         }
         return new BuildResponse
         {
@@ -591,7 +624,7 @@ public class BuildService : IBuildService
                     deploymentType = repo.DeploymentType
                 };
                 var buildResponse = await Build(buildRequest, repo, repo.ProjectId ?? BlocksContext.GetContext()?.TenantId,
-                    new DeployMode(true, request.DeploymentType));
+                    new DeployMode(true, request.DeploymentType, request.DeployTarget));
                 if (buildResponse.IsSuccess && request.viewInBlocksMonitor)
                     buildResponse.monitorError = await _monitorProvisioningService.CreateMonitorForRepoAsync(repo);
                 if (!string.IsNullOrWhiteSpace(buildResponse.monitorError))
@@ -652,6 +685,10 @@ public class BuildService : IBuildService
             // Stored verbatim from the builder. Never recompute this later - see PipelineRunSettings.ParamNamespace.
             repo.DeployedNamespace = paramNamespace;
         }
+
+        // Kept by a later container deploy: it is the only record that there are files to remove.
+        if (DeployTargets.IsBlob(repo.DeployTarget))
+            repo.DeployedBlobContainer = DeployTargets.BlobContainerOf(repo);
 
         return await _repoRepository.UpdateRepo(repo, tenantId);
     }

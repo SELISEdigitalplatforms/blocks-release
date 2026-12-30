@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useEffect, useState } from "react";
 import type {
+  DeployTarget,
   DeploymentFormData,
   IHttpError,
 } from "@blocks-deployment/models/github-info";
@@ -26,6 +27,7 @@ import {
 import { toast } from "@/hooks/use-toast";
 import {
   DEPLOYMENT_OPTIONS,
+  DEPLOY_TARGET_OPTIONS,
   DOMAIN_OPTIONS,
 } from "@blocks-deployment/models/deployment-settings";
 import { hasCustomDomain } from "@blocks-deployment/utils/custom-domain.utils";
@@ -81,6 +83,10 @@ const DeploymentSettingsModal = ({
   const domainOptionLabels: Record<string, string> = {
     both: t("DEPLOYMENT_SETTINGS_MODAL.DOMAIN_BOTH"),
     custom: t("DEPLOYMENT_SETTINGS_MODAL.DOMAIN_CUSTOM"),
+  };
+  const targetHints: Record<DeployTarget, string> = {
+    blob: t("DEPLOYMENT_SETTINGS_MODAL.TARGET_STATIC_HINT"),
+    k8s: t("DEPLOYMENT_SETTINGS_MODAL.TARGET_CONTAINER_HINT"),
   };
   const [deploymentData, setDeploymentData] = useState<DeploymentFormData>({
     customDomain: "",
@@ -147,6 +153,21 @@ const DeploymentSettingsModal = ({
   // means nothing until the repository has a custom domain.
   const showDomainOption =
     !isDeploymentFlow && hasCustomDomain(repoDetails?.data?.repo);
+
+  const targetInfo = repoDetails?.data?.deployTarget;
+  // The choice is made while deploying, and only until the first success. Everywhere else it is shown.
+  const canChooseTarget =
+    isDeploymentFlow &&
+    targetInfo?.staticAvailable === true &&
+    !targetInfo.isLocked;
+  // With no static sites here, a container is the only possibility and needs no mention.
+  const showTarget =
+    targetInfo?.staticAvailable === true || targetInfo?.target === "blob";
+  const selectedTarget: DeployTarget =
+    deploymentData.deployTarget ?? targetInfo?.target ?? "k8s";
+  // The monitor is created once. A repeated try after a failed first deployment must not add another.
+  const offerMonitor =
+    isDeploymentFlow && !repoDetails?.data?.build?.length;
 
   useEffect(() => {
     if (isError && error && typeof error === "object" && "errors" in error) {
@@ -242,7 +263,11 @@ const DeploymentSettingsModal = ({
 
     if (isDeploymentFlow) {
       if (onDeploy && isFormValid()) {
-        onDeploy({ ...deploymentData, viewInBlocksMonitor });
+        onDeploy({
+          ...deploymentData,
+          viewInBlocksMonitor: offerMonitor && viewInBlocksMonitor,
+          deployTarget: canChooseTarget ? selectedTarget : undefined,
+        });
       }
     } else {
       const payload = {
@@ -355,6 +380,65 @@ const DeploymentSettingsModal = ({
             </RadioGroup>
           </div>
 
+          {showTarget && (
+            <div className="w-full">
+              <p
+                id="deploy-target-heading"
+                className="mb-3 block text-sm font-medium">
+                {t("DEPLOYMENT_SETTINGS_MODAL.TARGET")}
+              </p>
+              {canChooseTarget ? (
+                <RadioGroup
+                  aria-labelledby="deploy-target-heading"
+                  value={selectedTarget}
+                  onValueChange={(value) =>
+                    updateFormData("deployTarget", value as DeployTarget)
+                  }
+                  className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {DEPLOY_TARGET_OPTIONS.map((option) => (
+                    <div
+                      key={option.value}
+                      className="flex items-start space-x-2">
+                      <RadioGroupItem
+                        value={option.value}
+                        id={`deploy-target-${option.value}`}
+                        aria-describedby={`deploy-target-${option.value}-hint`}
+                        checked={selectedTarget === option.value}
+                      />
+                      <div>
+                        <label
+                          htmlFor={`deploy-target-${option.value}`}
+                          className="text-sm">
+                          {option.label}
+                        </label>
+                        <p
+                          id={`deploy-target-${option.value}-hint`}
+                          className="text-xs text-low-emphasis">
+                          {targetHints[option.value]}
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </RadioGroup>
+              ) : (
+                <p className="text-sm">
+                  {
+                    DEPLOY_TARGET_OPTIONS.find(
+                      (option) => option.value === targetInfo?.target,
+                    )?.label
+                  }
+                </p>
+              )}
+              <p className="mt-2 text-xs text-low-emphasis">
+                {canChooseTarget && t("DEPLOYMENT_SETTINGS_MODAL.TARGET_CHOOSE_HINT")}
+                {!canChooseTarget &&
+                  (targetInfo?.isLocked
+                    ? t("DEPLOYMENT_SETTINGS_MODAL.TARGET_LOCKED_HINT")
+                    : t("DEPLOYMENT_SETTINGS_MODAL.TARGET_OPEN_HINT"))}
+              </p>
+            </div>
+          )}
+
           {showDomainOption && (
             <div className="w-full">
               <p
@@ -397,7 +481,7 @@ const DeploymentSettingsModal = ({
 
           {/* Only the first deployment (the deployment flow) offers this; the monitor is
               created once, right after the build is triggered. */}
-          {isDeploymentFlow && (
+          {offerMonitor && (
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="view-in-blocks-monitor"

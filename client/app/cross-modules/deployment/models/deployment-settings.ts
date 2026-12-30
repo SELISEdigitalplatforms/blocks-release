@@ -43,6 +43,22 @@ export const DEPLOYMENT_OPTIONS = [
   },
 ];
 
+/** How a repository deploys. Offered until the first successful deployment. */
+export const DEPLOY_TARGET_OPTIONS = [
+  {
+    value: "blob" as const,
+    get label() {
+      return tStatic(MODULE, "DEPLOY_TARGET.STATIC");
+    },
+  },
+  {
+    value: "k8s" as const,
+    get label() {
+      return tStatic(MODULE, "DEPLOY_TARGET.CONTAINER");
+    },
+  },
+];
+
 /** Where a repository with a custom domain is deployed. Offered only once a custom domain is set. */
 export const DOMAIN_OPTIONS = [
   {

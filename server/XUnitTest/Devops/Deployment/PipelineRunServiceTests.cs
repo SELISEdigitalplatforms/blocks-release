@@ -894,17 +894,19 @@ namespace XUnitTest.Devops.Deployment
         }
 
         [Theory]
-        [InlineData("other, REPO-1", "blob", "repo-1")]
-        [InlineData("other", null, null)]
-        public async Task CreateNamespaceAsync_ListedRepo_DeploysStaticToItsOwnContainer(
-            string listed, string expectedTarget, string expectedContainer)
+        [InlineData("blob", "blob", "repo-1")]
+        [InlineData("k8s", null, null)]
+        [InlineData(null, null, null)]
+        public async Task CreateNamespaceAsync_StaticSite_DeploysToItsOwnContainer(
+            string target, string expectedTarget, string expectedContainer)
         {
             SetContext(userId: "user-1");
-            _configuration["BlobDeployRepoIds"] = listed;
+            var repo = NewRepo();
+            repo.DeployTarget = target;
             _tokenRepository.Setup(t => t.getToken("user-1")).ReturnsAsync("gh-token");
             SetupCreateCustomObject(new Dictionary<string, object> { ["metadata"] = "created" });
 
-            var (_, _, _, error) = await Service().CreateNamespaceAsync(NewRepo());
+            var (_, _, _, error) = await Service().CreateNamespaceAsync(repo);
 
             error.Should().BeNull();
             ParamOfSubmittedPipelineRun("deployTarget").Should().Be(expectedTarget);

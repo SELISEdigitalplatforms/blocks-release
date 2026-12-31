@@ -1,6 +1,7 @@
 using System.Net;
 using Blocks.Genesis;
 using Blocks.Genesis.DataAccess.Rules;
+using Devops.DomainService.Billing;
 using Devops.DomainService.Deployment.Entities;
 using Devops.DomainService.Deployment.Interfaces;
 using Devops.DomainService.Deployment.Models;
@@ -34,14 +35,18 @@ public class RepoCustomDomainService : IRepoCustomDomainService
     private readonly ITenantLookupRepository _tenants;
     private readonly ILogger<RepoCustomDomainService> _logger;
     private readonly INotificationService? _notifications;
+    private readonly IReleaseBillingGuard? _billingGuard;
 
     public RepoCustomDomainService(
         IValidator<RepoDomainUpdateRequest> validator,
         IRepoRepository repos,
         ITenantLookupRepository tenants,
         ILogger<RepoCustomDomainService> logger,
-        INotificationService? notifications = null)
+        INotificationService? notifications = null,
+        // Optional like the notifications: without it no billing check runs. DI always supplies it.
+        IReleaseBillingGuard? billingGuard = null)
     {
+        _billingGuard = billingGuard;
         _validator = validator;
         _repos = repos;
         _tenants = tenants;
@@ -79,6 +84,11 @@ public class RepoCustomDomainService : IRepoCustomDomainService
             var (rows, domainRefusal) = await CheckDomainsAsync(plans, tenantId);
             if (domainRefusal is not null)
                 return domainRefusal;
+
+            // Last check before any write: the project's plan (billing) for the hosts new to their repositories.
+            var billingRefusal = await CheckBillingAsync(plans, tenantId);
+            if (billingRefusal is not null)
+                return billingRefusal;
 
             return await WriteAsync(request, plans, rows, tenantId, pending);
         }
@@ -174,6 +184,36 @@ public class RepoCustomDomainService : IRepoCustomDomainService
         }
 
         return errors.Count == 0 ? (rows, null) : ([], Refused(errors.Select(e => (e.Key, e.Value))));
+    }
+
+    /// <summary>
+    /// <see cref="BillingOperations.CustomDomainAdd"/> for the hosts new to their repositories (quantity), with the project's
+    /// current reservations (current). Null when allowed or nothing is added; else the 403 answer. Fails open.
+    /// </summary>
+    private async Task<BaseApiResponse?> CheckBillingAsync(List<RepoPlan> plans, string tenantId)
+    {
+        if (_billingGuard is null)
+            return null;
+        var added = plans.Sum(p => p.NewHosts.Count);
+        if (added == 0)
+            return null;
+
+        long? current = null;
+        try
+        {
+            current = await _repos.CountRepoCustomDomainsAsync(tenantId);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or MongoException)
+        {
+            _logger.LogWarning(ex, "Could not count the custom domains of project {ProjectId} for billing; checking without a count.", tenantId);
+        }
+
+        var outcome = await _billingGuard.CheckAsync(tenantId, BillingOperations.CustomDomainAdd, added, current);
+        if (!outcome.IsDenied)
+            return null;
+
+        _logger.LogInformation("Custom domains of project {ProjectId} refused by billing: {Reason}", tenantId, outcome.Refusal!.Reason);
+        return BuildService.BillingDenied(outcome.Refusal);
     }
 
     /// <summary>Check 8: the Genesis data rules on the domain as CustomDeploymentUrl; a refusal keeps the rule's message.</summary>

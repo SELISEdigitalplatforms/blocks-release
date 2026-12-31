@@ -22,7 +22,8 @@ import {
 } from "@/components/ui-kits/select/select";
 import { Separator } from "@/components/ui-kits/separator/separator";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui-kits/tabs/tabs";
-import { toast } from "@/hooks/use-toast";
+import { billingUpgradeAction, toast } from "@/hooks/use-toast";
+import { billingRefusalMessage } from "@/lib/billing-refusal";
 import { useScopedPath } from "@/hooks/use-scoped-path";
 import { formatFullDate } from "@/utils/date.util";
 import DeleteDeploymentButton from "@blocks-deployment/components/deployment-details/shared/delete-deployment-button";
@@ -431,6 +432,7 @@ export default function RepoDetails() {
         onError: (error: CustomError) => {
           setIsDeploying(false);
           const errorMessage =
+            billingRefusalMessage(error?.errors) ||
             webhookRefusalText(error, repoName, { deploy: true }) ||
             error?.errors?.message ||
             error?.message ||
@@ -440,6 +442,7 @@ export default function RepoDetails() {
             title: t("REPO_DETAILS.DEPLOYMENT_FAILED_TITLE"),
             description: errorMessage,
             variant: "destructive",
+            action: billingUpgradeAction(error?.errors),
           });
         },
       },
@@ -479,9 +482,11 @@ export default function RepoDetails() {
           toast({
             title: t("REPO_DETAILS.DEPLOYMENT_FAILED_TITLE"),
             description:
+              billingRefusalMessage(error?.errors) ??
               webhookRefusalText(error, repoName, { deploy: true }) ??
               error.errors.message,
             variant: "destructive",
+            action: billingUpgradeAction(error?.errors),
           });
         },
         onSettled: () => {

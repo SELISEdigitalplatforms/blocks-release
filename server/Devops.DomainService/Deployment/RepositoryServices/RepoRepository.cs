@@ -526,6 +526,9 @@ public class RepoRepository : IRepoRepository
             .Find(Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, projectId) & AnyStoredForm([host]))
             .ToListAsync();
 
+    public Task<long> CountRepoCustomDomainsAsync(string projectId) =>
+        CustomDomainsCollection().CountDocumentsAsync(Builders<RepoCustomDomain>.Filter.Eq(r => r.ProjectId, projectId));
+
     public Task InsertRepoCustomDomainsAsync(IReadOnlyCollection<RepoCustomDomain> rows) =>
         rows.Count == 0 ? Task.CompletedTask : CustomDomainsCollection().InsertManyAsync(rows);
 

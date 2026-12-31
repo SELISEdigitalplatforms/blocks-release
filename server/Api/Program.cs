@@ -61,7 +61,15 @@ ApplyFrontendRuntimeSettings(builder.Configuration, wwwrootPath);
 
 services.RegisterApplicationServices(cloudBuildSecret);
 
+// Billing in-process, after Genesis and the domain: builds, deploys and custom domains are checked with billing
+// (release.build.start, release.deploy, release.custom-domain.add) on the root tenant's database, when Billing:Enabled is true. Without that setting
+// nothing of billing is registered and every check proceeds.
+Api.Billing.ApiBillingRegistration.AddReleaseBilling(services, builder.Configuration);
+
 var app = builder.Build();
+
+// Billing's start-up; a failure is logged and the Api still serves (billing checks then fail open).
+await Api.Billing.ApiBillingRegistration.StartReleaseBillingAsync(app.Services);
 
 // The CSP origins come from configuration (FrontendRuntime + Csp:Extra*), not from a
 // compiled-in host list -- see Api.Security.ContentSecurityPolicy.

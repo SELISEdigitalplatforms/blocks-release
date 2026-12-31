@@ -1,3 +1,4 @@
+using Blocks.Extensions.DependencyInjection;
 using Blocks.Genesis;
 using Blocks.Secrets;
 using Devops.DomainService;
@@ -7,6 +8,8 @@ using Devops.DomainService.Deployment.Services;
 using Devops.DomainService.Shared.Utilities;
 using Devops.DomainService.Shared.Models;
 using Worker;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Worker.BuildUsage;
 using Worker.Configuration;
 using Worker.Consumers;
 using Worker.Polling;
@@ -17,7 +20,9 @@ var vaultType = ApplicationConfigurations.ResolveVaultType();
 var secret = await ApplicationConfigurations.ConfigureLogAndSecretsAsync(_serviceName, vaultType);
 var cloudBuildSecret = await CloudBuildSecret.ProcessBlocksSecret(vaultType);
 
-await CreateHostBuilder(args).Build().RunAsync();
+var host = CreateHostBuilder(args).Build();
+await StartBillingAsync(host.Services);
+await host.RunAsync();
 
 IHostBuilder CreateHostBuilder(string[] args) =>
         Host.CreateDefaultBuilder(args)
@@ -26,7 +31,7 @@ IHostBuilder CreateHostBuilder(string[] args) =>
             // ApplicationConfigurations.ConfigureWorkerEnv(builder, args);
             builder.AddKeyValueConfiguration(secret, "blocks-secret-release");
         })
-        .ConfigureServices((services) =>
+        .ConfigureServices((context, services) =>
         {
             services.AddHttpClient();
 
@@ -59,7 +64,39 @@ IHostBuilder CreateHostBuilder(string[] args) =>
 
             var workerMessageConfig = CloudBuildConstants.GetWorkerMessageConfiguration(secret.MessageConnectionString);
             ApplicationConfigurations.ConfigureWorker(services, workerMessageConfig);
+
+            // Billing in-process, after Genesis (it needs Genesis's IDbContextProvider): each finished build's minutes are
+            // reported to billing on the root tenant's database, when Billing:Enabled is true. Without that setting billing
+            // is not registered and builds report nothing (IBuildUsageReporter stays the no-op).
+            if (BillingEnabled(context.Configuration))
+            {
+                // Completes synchronously (registrations only); ConfigureServices has no async overload.
+                services.RegisterBlocksBillingServicesAsync(context.Configuration).GetAwaiter().GetResult();
+                services.Replace(ServiceDescriptor.Scoped<IBuildUsageReporter, BillingBuildUsageReporter>());
+            }
         });
+
+static bool BillingEnabled(IConfiguration configuration) => bool.TryParse(configuration["Billing:Enabled"], out var enabled) && enabled;
+
+// Billing's start-up (MongoDB ping, transactions, the test and live workspaces), once after the host is built. A failure is
+// logged and the Worker still starts: billing must never stop builds; usage reports then fail and are logged per build.
+static async Task StartBillingAsync(IServiceProvider services)
+{
+    var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("Worker.Billing");
+    if (!BillingEnabled(services.GetRequiredService<IConfiguration>()))
+    {
+        logger.LogWarning("Billing:Enabled is not true: build usage is not reported to billing.");
+        return;
+    }
+    try
+    {
+        await services.StartBlocksBillingAsync();
+    }
+    catch (Exception ex)
+    {
+        logger.LogWarning(ex, "Billing start-up failed: build usage reports may fail until it is fixed.");
+    }
+}
 
 static VaultType ResolveVaultType()
 {

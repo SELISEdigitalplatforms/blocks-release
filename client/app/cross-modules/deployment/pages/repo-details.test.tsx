@@ -37,7 +37,11 @@ vi.mock("@/cross-modules/deployment/hooks/use-github-info", async (importOrigina
 vi.mock("@/cross-modules/deployment/hooks/use-alerts", () => ({
   useGetMonitorListById: vi.fn(),
 }));
-vi.mock("@/hooks/use-toast", () => ({ toast: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({
+  toast: vi.fn(),
+  billingUpgradeAction: (errors: { billing?: string } | undefined) =>
+    errors?.billing ? "upgrade-action" : undefined,
+}));
 vi.mock("react-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("react-router")>();
   return {
@@ -859,6 +863,39 @@ describe("RepoDetails page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Deploy" }));
     fireEvent.click(screen.getByRole("button", { name: "Deploy Now" }));
     expect(deployMutate).toHaveBeenCalled();
+  });
+
+  it("shows billing's message with an Upgrade plan action when the plan refuses a deployment", () => {
+    const deployMutate = vi.fn((_vars, opts) => {
+      opts.onError({ errors: { billing: "Your plan allows 1 deployment." } });
+      opts.onSettled?.();
+    });
+    vi.mocked(useInitialRepoDeployment).mockReturnValue({
+      mutate: deployMutate,
+      isPending: false,
+    } as never);
+    vi.mocked(useGetRepoDetails).mockReturnValue({
+      data: {
+        data: { repo: { ...baseRepo }, build: [makeBuild()] },
+        isSuccess: true,
+      },
+      isLoading: false,
+      isError: false,
+      error: null,
+    } as never);
+    renderWithProviders(<RepoDetails />, {
+      route: "/app/deployment/repo/r1?tab=details",
+      nuqs: true,
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Deploy" }));
+    fireEvent.click(screen.getByRole("button", { name: "Deploy Now" }));
+    expect(vi.mocked(toast)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: "Your plan allows 1 deployment.",
+        variant: "destructive",
+        action: "upgrade-action",
+      }),
+    );
   });
 
   it("renders the whole page of builds on the history tab", () => {

@@ -152,6 +152,7 @@
   "TABLE_PAGINATION.ROWS_SELECTED": "{{selected}} of {{total}} row(s) selected.",
   "TABLE_PAGINATION.TOTAL_ITEMS_one": "Total {{count}} item",
   "TABLE_PAGINATION.TOTAL_ITEMS_other": "Total {{count}} items",
+  "USE_TOAST.UPGRADE_PLAN": "Upgrade plan",
   "USER_DROPDOWN_MENU.MY_PROFILE": "My profile",
   "USER_DROPDOWN_MENU.PRIVACY": "Privacy",
   "USER_DROPDOWN_MENU.PROFILE_ALT": "Profile",

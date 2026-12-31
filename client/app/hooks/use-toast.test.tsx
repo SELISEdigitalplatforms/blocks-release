@@ -1,5 +1,6 @@
-import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ToastProvider } from "@/components/ui-kits/toaster/toast";
 import {
   reducer,
   showErrorToast,
@@ -113,5 +114,42 @@ describe("toast api", () => {
     const { result } = renderHook(() => useToast());
     act(() => showErrorToast({ errors: { a: "one", b: "two" } }));
     expect(Array.isArray(result.current.toasts[0]?.description)).toBe(true);
+  });
+
+  describe("billing refusals", () => {
+    afterEach(() => vi.unstubAllEnvs());
+
+    it("showErrorToast adds an Upgrade plan button that opens the OS console's Subscription & usage page", () => {
+      vi.stubEnv("BLOCKS_OS_URL", "https://os.example.test/");
+      const assign = vi.fn();
+      const original = window.location;
+      Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+      try {
+        const { result } = renderHook(() => useToast());
+        act(() => showErrorToast({ errors: { billing: "Your plan allows 1 build. Upgrade for more." } }));
+        expect(result.current.toasts[0]?.action).toBeDefined();
+        render(<ToastProvider>{result.current.toasts[0]?.action}</ToastProvider>);
+        fireEvent.click(screen.getByRole("button", { name: "Upgrade plan" }));
+        // The test setup selects a project, so the link opens that project's page.
+        expect(assign).toHaveBeenCalledWith("https://os.example.test/app/project/test-tenant-group-id/subscription-usage");
+      } finally {
+        Object.defineProperty(window, "location", { configurable: true, value: original });
+      }
+    });
+
+    it("showErrorToast adds no button for other errors", () => {
+      vi.stubEnv("BLOCKS_OS_URL", "https://os.example.test");
+      const { result } = renderHook(() => useToast());
+      act(() => showErrorToast({ errors: { name: "taken" } }));
+      expect(result.current.toasts[0]?.variant).toBe("destructive");
+      expect(result.current.toasts[0]?.action).toBeUndefined();
+    });
+
+    it("showErrorToast adds no button when no OS console URL is configured", () => {
+      vi.stubEnv("BLOCKS_OS_URL", "");
+      const { result } = renderHook(() => useToast());
+      act(() => showErrorToast({ errors: { billing: "Upgrade needed" } }));
+      expect(result.current.toasts[0]?.action).toBeUndefined();
+    });
   });
 });

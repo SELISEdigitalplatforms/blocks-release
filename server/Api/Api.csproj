@@ -21,6 +21,8 @@
   <ItemGroup>
     <PackageReference Include="FluentValidation.AspNetCore"/>
     <PackageReference Include="Swashbuckle.AspNetCore" />
+    <!-- Billing in-process: the Api asks billing before builds, deploys and custom domains (Billing/BillingGuardClient.cs). -->
+    <PackageReference Include="SeliseBlocks.BillingDriver.OS" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Devops.DomainService\Devops.DomainService.csproj" />

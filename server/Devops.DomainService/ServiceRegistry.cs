@@ -1,5 +1,6 @@
 ﻿using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 
 using Blocks.Genesis.DataAccess;
@@ -55,7 +56,14 @@ public static class ServiceRegistry
         services.AddScoped<IGithubWebhookService,GithubWebhookService>();
         services.AddScoped<IDeploymentModeService, DeploymentModeService>();
         services.AddScoped<DeploymentFollowUps>();
+        services.AddScoped<DeployGates>();
         services.AddScoped<LogRetrievalService>();
+        // Build minutes to billing: nothing by default; the Worker registers the billing reporter.
+        services.TryAddSingleton<IBuildUsageReporter, NoOpBuildUsageReporter>();
+        // Billing checks before builds, deploys and custom domains: every check proceeds by default; the Api registers the
+        // driver-backed client when Billing:Enabled is true.
+        services.TryAddSingleton<Billing.IBillingGuardClient, Billing.NoOpBillingGuardClient>();
+        services.TryAddSingleton<Billing.IReleaseBillingGuard, Billing.ReleaseBillingGuard>();
         services.AddScoped<IMonitorProvisioningService, MonitorProvisioningService>();
         services.AddScoped<BuildService>();
         services.AddScoped<IBuildService, BuildService>();

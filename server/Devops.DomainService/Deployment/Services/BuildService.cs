@@ -19,6 +19,7 @@ using Devops.DomainService.AnalyticsTool.Models;
 using Devops.DomainService.AnalyticsTool.Services.Sca;
 using Devops.DomainService.AnalyticsTool.Services.Capture;
 using Devops.DomainService.Shared.Utilities;
+using Devops.DomainService.Billing;
 
 namespace Devops.DomainService.Deployment.Services;
 
@@ -36,16 +37,18 @@ public class BuildService : IBuildService
     private readonly IMessageClient _messageClient;
     private readonly IMonitorProvisioningService _monitorProvisioningService;
     private readonly INotificationService? _notificationService;
+    private readonly IReleaseBillingGuard? _billingGuard;
 
     public BuildService(
                         ILogger<BuildService> logger,
                         BuildAndRepoRepositories repositories,
                         IVersionControlService githubService,
                         PipelineRunService pipelineRunService,
-                        IDeploymentModeService deploymentModeService,
+                        DeployGates gates,
                         IRepoCustomDomainService repoCustomDomains,
                         DeploymentFollowUps followUps)
     {
+        _billingGuard = gates.Billing;
         _notificationService = followUps.Notifications;
         _monitorProvisioningService = followUps.MonitorProvisioning;
         _logger = logger;
@@ -54,7 +57,7 @@ public class BuildService : IBuildService
         _repoCustomDomains = repoCustomDomains;
         _githubService = githubService;
         _pipelineRunService = pipelineRunService;
-        _deploymentModeService = deploymentModeService;
+        _deploymentModeService = gates.Mode;
         _messageClient = followUps.MessageClient;
     }
 
@@ -93,6 +96,10 @@ public class BuildService : IBuildService
                 return new BuildResponse { Message = targetRefusal, IsSuccess = false, StatusCode = HttpStatusCode.BadRequest };
             // Rules on the repo first, so a refused repo leaves no namespace, pipeline or GitHub webhook behind.
             await _repoRepository.CheckRepoAsync(repo, tenantId);
+            // Then the project's plan (billing): a build that billing refuses starts nothing and changes nothing (403).
+            var billingRefusal = await CheckBillingAsync(tenantId, repo);
+            if (billingRefusal is not null)
+                return billingRefusal;
             // The GitHub webhook matches the deployment mode before anything starts: a refusal starts nothing.
             if (deployMode.Apply)
             {
@@ -171,6 +178,39 @@ public class BuildService : IBuildService
             };
         }
     }
+
+    /// <summary>
+    /// Asks billing whether the project may start this build (<see cref="BillingOperations.BuildStart"/>) and deploy it
+    /// (<see cref="BillingOperations.Deploy"/>; every Release pipeline deploys). Null when both may run, else the 403 answer.
+    /// Fails open: billing not configured or not answering never stops a build.
+    /// </summary>
+    private async Task<BuildResponse?> CheckBillingAsync(string tenantId, Repo repo)
+    {
+        if (_billingGuard is null)
+            return null;
+
+        foreach (var operation in new[] { BillingOperations.BuildStart, BillingOperations.Deploy })
+        {
+            var outcome = await _billingGuard.CheckAsync(tenantId, operation);
+            if (!outcome.IsDenied)
+                continue;
+
+            _logger.LogInformation("Build(): refused by billing. tenant={TenantId} repo={RepoId} operation={Operation} reason={Reason}",
+                tenantId, repo.ItemId, operation, outcome.Refusal!.Reason);
+            return BillingDenied(outcome.Refusal);
+        }
+        return null;
+    }
+
+    /// <summary>The 403 answer of a build billing refused: Release's envelope with <c>errors.billing</c> and the billing object.</summary>
+    public static BuildResponse BillingDenied(BillingRefusal refusal) => new()
+    {
+        IsSuccess = false,
+        StatusCode = HttpStatusCode.Forbidden,
+        Message = refusal.Message,
+        Errors = BillingRefusals.Errors(refusal),
+        Billing = refusal
+    };
 
     /// <summary>The signed-in user when they act in this tenant, otherwise the repository's creator (pushes).</summary>
     private static string BuildUserId(Repo repo, string tenantId)

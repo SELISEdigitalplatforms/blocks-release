@@ -81,7 +81,7 @@ namespace XUnitTest.Integration
             var customDomains = new RepoCustomDomainService(new RepoDomainUpdateValidator(config), repos, f.TenantLookup.Object,
                 new ListLogger<RepoCustomDomainService>(), f.Notification.Object);
             var service = new BuildService(NullLogger<BuildService>.Instance,
-                new BuildAndRepoRepositories(f.BuildRepo.Object, repos), f.Vcs.Object, f.PipelineRunService(), f.DeploymentModeService(),
+                new BuildAndRepoRepositories(f.BuildRepo.Object, repos), f.Vcs.Object, f.PipelineRunService(), new DeployGates(f.DeploymentModeService()),
                 customDomains, new DeploymentFollowUps(f.MessageClient.Object, f.MonitorProvisioning.Object, f.Notification.Object));
 
             BlocksContext.SetContext(BlocksContext.Create(

@@ -10,6 +10,7 @@ using Devops.DomainService.Deployment.Models.Request;
 using Blocks.Genesis;
 using Devops.DomainService.AnalyticsTool.Models;
 using Devops.DomainService.AnalyticsTool.Services.Capture;
+using Devops.DomainService.AnalyticsTool.Services.Sca;
 using System.Threading.Tasks;
 using Devops.DomainService.DataGatewayDeployment.Services;
 using Microsoft.Extensions.Logging;
@@ -25,6 +26,7 @@ public class LogRetrievalService
     private readonly INotificationService _notificationService;
     private readonly IDataGatewayDeploymentRepository _dataGatewayDeploymentRepository;
     private readonly ILogger<LogRetrievalService> _logger;
+    private readonly IBuildUsageReporter _usageReporter;
 
     /// <summary>How often the build poller reads the PipelineRun while clone, build and deploy are still open.</summary>
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
@@ -61,22 +63,23 @@ public class LogRetrievalService
     internal TimeProvider Time { get; set; } = TimeProvider.System;
 
     public LogRetrievalService(
-                                IBuildRepository buildRepository,
-                                IRepoRepository repoRepository,
+                                BuildAndRepoRepositories repositories,
                                 PipelineRunService pipelineRunService,
                                 IMessageClient messageClient,
                                 INotificationService notificationService,
                                 IDataGatewayDeploymentRepository dataGatewayDeploymentRepository,
-                                ILogger<LogRetrievalService> logger = null
+                                ILogger<LogRetrievalService> logger = null,
+                                IBuildUsageReporter? usageReporter = null
                                )
     {
-        _buildRepository = buildRepository;
-        _repoRepository = repoRepository;
+        _buildRepository = repositories.Builds;
+        _repoRepository = repositories.Repos;
         _pipelineRunService = pipelineRunService;
         _messageClient = messageClient;
         _notificationService = notificationService;
         _dataGatewayDeploymentRepository = dataGatewayDeploymentRepository;
         _logger = logger ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<LogRetrievalService>.Instance;
+        _usageReporter = usageReporter ?? new NoOpBuildUsageReporter();
         Delay = wait => Task.Delay(wait, Time);
     }
 
@@ -622,20 +625,7 @@ public class LogRetrievalService
 
             if (build != null)
             {
-                Repo repo = await _repoRepository.GetRepo(build.RepoId, tenantId);
-                if (repo != null)
-                {
-                    var repoUpdate = new RepoUpdateRequest()
-                    {
-                        RepoId = repo.ItemId,
-                        LastDeploymentStatus = finalStatus
-                    };
-                    await _repoRepository.UpdateRepo(repoUpdate, tenantId);
-                    // From the first success on, the user can no longer switch between static site and container.
-                    if (finalStatus == EventStatus.SUCCEEDED && !repo.DeployTargetLocked
-                        && !await _repoRepository.LockDeployTargetAsync(repo.ItemId, tenantId))
-                        Console.WriteLine($"The deploy target of repository {repo.ItemId} was not locked.");
-                }
+                await UpdateRepoDeploymentStatusAsync(build.RepoId, tenantId, finalStatus);
 
                 var succeeded = finalStatus == EventStatus.SUCCEEDED;
                 var recipients = await NotificationService.ResolveRecipientsAsync(_repoRepository, _logger, tenantId, build.CreatedBy);
@@ -644,11 +634,44 @@ public class LogRetrievalService
                         succeeded ? "Build finished" : "Build failed",
                         succeeded ? "The build and deployment succeeded." : "The build or deployment failed.", succeeded,
                         ("buildId", build.ItemId), ("repoId", build.RepoId), ("projectId", tenantId), ("status", finalStatus)));
+
+                // Build minutes go to billing only for a decided deployment, never for an intermediate state.
+                if (outcome is EventStatus.SUCCEEDED or EventStatus.FAILED)
+                    await ReportBuildUsageAsync(build, tenantId, finalStatus);
             }
         }
         catch (Exception ex)
         {
             Console.WriteLine($"Error updating deploymentStatus for {pipelineRunName}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Stores the deployment's result on the repo, if it still exists, and locks its deploy target after a success.</summary>
+    private async Task UpdateRepoDeploymentStatusAsync(string repoId, string tenantId, string finalStatus)
+    {
+        Repo repo = await _repoRepository.GetRepo(repoId, tenantId);
+        if (repo == null)
+            return;
+
+        var repoUpdate = new RepoUpdateRequest()
+        {
+            RepoId = repo.ItemId,
+            LastDeploymentStatus = finalStatus
+        };
+        await _repoRepository.UpdateRepo(repoUpdate, tenantId);
+        // From the first success on, the user can no longer switch between static site and container.
+        if (finalStatus == EventStatus.SUCCEEDED && !repo.DeployTargetLocked
+            && !await _repoRepository.LockDeployTargetAsync(repo.ItemId, tenantId))
+            Console.WriteLine($"The deploy target of repository {repo.ItemId} was not locked.");
+    }
+
+    /// <summary>Reports the build's minutes to billing; a failure is logged and never fails the status update.</summary>
+    private async Task ReportBuildUsageAsync(Build build, string tenantId, string finalStatus)
+    {
+        try { await _usageReporter.BuildFinishedAsync(build, tenantId, finalStatus, Time.GetUtcNow()); }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Build usage report failed. build={BuildId} tenant={TenantId} status={ErrorType}", build.ItemId, tenantId, ex.GetType().Name);
         }
     }
 

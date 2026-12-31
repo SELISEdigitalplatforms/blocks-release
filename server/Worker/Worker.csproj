@@ -6,6 +6,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
+    <!-- Billing in-process: the Worker reports each finished build's minutes (BuildUsage/BillingBuildUsageReporter.cs). Kept out of
+         Devops.DomainService so it never reaches SeliseBlocks.ReleaseDriver.OS, which bundles that assembly. -->
+    <PackageReference Include="SeliseBlocks.BillingDriver.OS" />
   </ItemGroup>
 
   <ItemGroup>

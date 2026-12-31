@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import React, { useEffect, useState } from "react";
 import type {
+  DeployTarget,
   DeploymentFormData,
   IHttpError,
 } from "@blocks-deployment/models/github-info";
@@ -29,6 +30,7 @@ import {
   DEPLOYMENT_OPTIONS,
   DOMAIN_OPTIONS,
 } from "@blocks-deployment/models/deployment-settings";
+import { DeployTargetField } from "./deploy-target-field";
 import { hasCustomDomain } from "@blocks-deployment/utils/custom-domain.utils";
 import {
   webhookRefusalText,
@@ -151,6 +153,21 @@ const DeploymentSettingsModal = ({
   const showDomainOption =
     !isDeploymentFlow && hasCustomDomain(repoDetails?.data?.repo);
 
+  const targetInfo = repoDetails?.data?.deployTarget;
+  // The choice is made while deploying, and only until the first success. Everywhere else it is shown.
+  const canChooseTarget =
+    isDeploymentFlow &&
+    targetInfo?.staticAvailable === true &&
+    !targetInfo.isLocked;
+  // With no static sites here, a container is the only possibility and needs no mention.
+  const showTarget =
+    targetInfo?.staticAvailable === true || targetInfo?.target === "blob";
+  const selectedTarget: DeployTarget =
+    deploymentData.deployTarget ?? targetInfo?.target ?? "k8s";
+  // The monitor is created once. A repeated try after a failed first deployment must not add another.
+  const offerMonitor =
+    isDeploymentFlow && !repoDetails?.data?.build?.length;
+
   useEffect(() => {
     if (isError && error && typeof error === "object" && "errors" in error) {
       const httpError = error as IHttpError;
@@ -245,7 +262,11 @@ const DeploymentSettingsModal = ({
 
     if (isDeploymentFlow) {
       if (onDeploy && isFormValid()) {
-        onDeploy({ ...deploymentData, viewInBlocksMonitor });
+        onDeploy({
+          ...deploymentData,
+          viewInBlocksMonitor: offerMonitor && viewInBlocksMonitor,
+          deployTarget: canChooseTarget ? selectedTarget : undefined,
+        });
       }
     } else {
       const payload = {
@@ -358,6 +379,15 @@ const DeploymentSettingsModal = ({
             </RadioGroup>
           </div>
 
+          {targetInfo && showTarget && (
+            <DeployTargetField
+              info={targetInfo}
+              canChoose={canChooseTarget}
+              selected={selectedTarget}
+              onSelect={(target) => updateFormData("deployTarget", target)}
+            />
+          )}
+
           {showDomainOption && (
             <div className="w-full">
               <p
@@ -400,7 +430,7 @@ const DeploymentSettingsModal = ({
 
           {/* Only the first deployment (the deployment flow) offers this; the monitor is
               created once, right after the build is triggered. */}
-          {isDeploymentFlow && (
+          {offerMonitor && (
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="view-in-blocks-monitor"

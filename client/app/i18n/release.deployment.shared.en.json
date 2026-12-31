@@ -13,6 +13,8 @@
   "DEPLOYMENT_SETTINGS_SECTION.SELECT_REGION_FIRST": "Please select a region first to view available specifications",
   "DEPLOYMENT_SETTINGS_SECTION.SELECT_SPECIFICATION": "Select Specification",
   "DEPLOYMENT_SETTINGS_SECTION.TITLE": "Deployment settings",
+  "DEPLOY_TARGET.CONTAINER": "Container",
+  "DEPLOY_TARGET.STATIC": "Static site",
   "RENDER_PROVIDER.CONTINUE_WITH": "Continue with {{name}}",
   "RENDER_PROVIDER.ICON_ALT": "{{name}} icon",
   "RENDER_REPO_SELECTION.BRANCH": "Branch",

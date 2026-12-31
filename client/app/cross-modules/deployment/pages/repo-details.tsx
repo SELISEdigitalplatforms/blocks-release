@@ -37,7 +37,10 @@ import {
   useGetRepoDetails,
   useInitialRepoDeployment,
 } from "@/cross-modules/deployment/hooks/use-github-info";
-import { DEPLOYMENT_OPTIONS_DETAILS } from "@blocks-deployment/models/deployment-settings";
+import {
+  DEPLOYMENT_OPTIONS_DETAILS,
+  DEPLOY_TARGET_OPTIONS,
+} from "@blocks-deployment/models/deployment-settings";
 import { CustomDomainOnlyTarget } from "@blocks-deployment/components/deployment-details/shared/custom-domain-only-target";
 import { CustomDomainList } from "@blocks-deployment/components/deployment-details/shared/custom-domain-list";
 import { isCustomDomainOnly } from "@blocks-deployment/utils/custom-domain.utils";
@@ -48,6 +51,7 @@ import {
 } from "@blocks-deployment/models/webhook-messages";
 import {
   DeploymentFormData,
+  IDeployTargetInfo,
   IHttpError,
 } from "@blocks-deployment/models/github-info";
 import { TabsContent } from "@radix-ui/react-tabs";
@@ -60,7 +64,13 @@ const REPO_DETAILS_NOT_AVAILABLE = "REPO_DETAILS.NOT_AVAILABLE";
 
 export interface IRepoDetailsResponse {
   /** totalCount is the build count across every page, used to size the history pager. */
-  data: { repo: IRepoResponse; build: IPipeline[]; totalCount?: number };
+  data: {
+    repo: IRepoResponse;
+    build: IPipeline[];
+    totalCount?: number;
+    /** Absent from older servers. */
+    deployTarget?: IDeployTargetInfo | null;
+  };
   message: string | null;
   statusCode: number;
   errors: string[] | null;
@@ -323,6 +333,19 @@ export default function RepoDetails() {
     setIsSettingsModalOpen(true);
   };
 
+  const deployTarget = repoDetails?.data?.deployTarget;
+
+  // Until the first success the user may still switch between static site and container, so a
+  // repeated deploy goes through the settings dialog again. After that it only asks to confirm.
+  const openDeploy = () => {
+    if (deployTarget?.staticAvailable && !deployTarget.isLocked) {
+      setIsDeploymentSettingsForDeploy(true);
+      setIsSettingsModalOpen(true);
+      return;
+    }
+    setIsModalOpen(true);
+  };
+
   const repoName: string = repoDetails?.data?.repo?.repoName ?? "";
 
   // The deploy went through, but the GitHub webhook is not in the state the deployment mode asks for.
@@ -381,6 +404,7 @@ export default function RepoDetails() {
         regionId: deploymentData.regionId || "",
         machineConfigId: deploymentData.machineConfigId || "",
         viewInBlocksMonitor: deploymentData.viewInBlocksMonitor ?? false,
+        deployTarget: deploymentData.deployTarget,
       },
       {
         onSuccess: (deployResponse) => {
@@ -785,11 +809,14 @@ export default function RepoDetails() {
                     {t("REPO_DETAILS.DEPLOYMENT_INFORMATION")}
                   </h3>
                   <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-                    <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
+                    <Dialog
+                      open={isModalOpen}
+                      onOpenChange={(open) =>
+                        open ? openDeploy() : setIsModalOpen(false)
+                      }>
                       <DialogTrigger asChild>
                         <Button
                           variant="outline"
-                          onClick={() => setIsModalOpen(true)}
                           disabled={isDeploying || isDeleting}
                           className="w-full shadow-xs sm:w-auto">
                           <div className="flex items-center justify-center gap-2">
@@ -915,6 +942,22 @@ export default function RepoDetails() {
                             })()}
                           </span>
                         </div>
+
+                        {deployTarget && (
+                          <div className="space-y-2">
+                            <p className="text-sm text-low-emphasis">
+                              {t("REPO_DETAILS.DEPLOYS_AS")}
+                            </p>
+                            <span className="text-sm">
+                              {
+                                DEPLOY_TARGET_OPTIONS.find(
+                                  (option) =>
+                                    option.value === deployTarget.target,
+                                )?.label
+                              }
+                            </span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

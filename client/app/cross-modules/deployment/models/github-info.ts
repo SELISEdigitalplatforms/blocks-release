@@ -19,6 +19,17 @@ export interface ICloneRepo {
   projectName: string;
 }
 
+/** "blob" is a static site, "k8s" a container. */
+export type DeployTarget = "blob" | "k8s";
+
+/** repo-details: how the repository deploys in this environment, and whether that can still change. */
+export interface IDeployTargetInfo {
+  target: DeployTarget;
+  isLocked: boolean;
+  /** Whether this installation can deploy static sites. */
+  staticAvailable: boolean;
+}
+
 export interface DeploymentFormData {
   customDomain: string;
   lastDeploymentStatus: string;
@@ -34,6 +45,8 @@ export interface DeploymentFormData {
   viewInBlocksMonitor?: boolean;
   /** Deploy to the custom domain alone. Only offered once the repository has a custom domain. */
   isCustomDomainOnly?: boolean;
+  /** Set only while the user can choose. Left out, the server uses the stored choice. */
+  deployTarget?: DeployTarget;
 }
 
 export interface IRepository {

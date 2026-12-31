@@ -85,6 +85,8 @@ export interface IChangeRepoSpecs {
   machineConfigId?: string;
   regionId?: string;
   viewInBlocksMonitor?: boolean;
+  /** Left out, the stored choice is used. */
+  deployTarget?: "blob" | "k8s";
 }
 
 /** What the deploy endpoints return once a build has been queued. */

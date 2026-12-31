@@ -71,6 +71,8 @@ public interface IRepoRepository
     public Task<bool> UpdateRepoDependencyTrackProjectUuid(string repoId, string dependencyTrackProjectUuid, string tenantId);
     public Task<bool> UpdateRepoSecretStoreItemId(string repoId, string secretStoreItemId, string tenantId);
     public Task<bool> UpdateRepoGithubWebhookActive(string repoId, bool active);
+    /// <summary>Locks the repository's deploy target after a successful deployment. True when the repository was found.</summary>
+    public Task<bool> LockDeployTargetAsync(string repoId, string tenantId);
 
 
 

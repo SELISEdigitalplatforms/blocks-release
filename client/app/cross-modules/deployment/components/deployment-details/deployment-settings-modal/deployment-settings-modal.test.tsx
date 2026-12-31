@@ -132,6 +132,67 @@ describe("DeploymentSettingsModal", () => {
     );
   });
 
+  describe("deploy target", () => {
+    const openWith = (
+      deployTarget: unknown,
+      props: { isDeploymentFlow?: boolean; onDeploy?: () => void } = {},
+      build: unknown[] = [],
+    ) => {
+      vi.mocked(useGetRepoDetails).mockReturnValue({
+        data: { data: { ...repoDetails.data, build, deployTarget } },
+        isError: false,
+        error: null,
+      } as never);
+      renderWithProviders(
+        <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" {...props} />,
+      );
+    };
+    const open = { target: "k8s", isLocked: false, staticAvailable: true };
+
+    it("starts at Container and deploys the chosen static site", () => {
+      const onDeploy = vi.fn();
+      openWith(open, { isDeploymentFlow: true, onDeploy });
+      expect(screen.getByRole("radio", { name: "Container" })).toBeChecked();
+      fireEvent.click(screen.getByRole("radio", { name: "Static site" }));
+      fireEvent.click(screen.getByRole("button", { name: "Deploy Now" }));
+      expect(onDeploy).toHaveBeenCalledWith(
+        expect.objectContaining({ deployTarget: "blob" }),
+      );
+    });
+
+    it("preselects the stored choice and offers no second monitor on a repeated try", () => {
+      const onDeploy = vi.fn();
+      openWith({ ...open, target: "blob" }, { isDeploymentFlow: true, onDeploy }, [{ itemId: "b1" }]);
+      expect(screen.getByRole("radio", { name: "Static site" })).toBeChecked();
+      expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Deploy Now" }));
+      expect(onDeploy).toHaveBeenCalledWith(
+        expect.objectContaining({ deployTarget: "blob", viewInBlocksMonitor: false }),
+      );
+    });
+
+    it("offers nothing where static sites are not available", () => {
+      const onDeploy = vi.fn();
+      openWith({ ...open, staticAvailable: false }, { isDeploymentFlow: true, onDeploy });
+      expect(screen.queryByText("Deploy as")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Deploy Now" }));
+      expect(onDeploy).toHaveBeenCalledWith(
+        expect.objectContaining({ deployTarget: undefined }),
+      );
+    });
+
+    it("only shows a locked choice, and settings never send it", () => {
+      openWith({ target: "blob", isLocked: true, staticAvailable: true });
+      expect(screen.getByText("Static site")).toBeInTheDocument();
+      expect(screen.queryByRole("radio", { name: "Static site" })).not.toBeInTheDocument();
+      expect(
+        screen.getByText("This can't be changed after the first successful deployment."),
+      ).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Save Settings" }));
+      expect(updateMutate.mock.calls[0][0]).not.toHaveProperty("deployTarget");
+    });
+  });
+
   it("does not offer Blocks Monitor when editing settings", () => {
     renderWithProviders(
       <DeploymentSettingsModal isOpen onClose={vi.fn()} repoId="r1" />,

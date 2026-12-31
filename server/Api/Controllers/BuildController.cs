@@ -138,7 +138,8 @@ public class BuildController : ControllerBase
                 Data = new {
                     Repo = repo,
                     Build = repoBuildList,
-                    TotalCount = totalCount
+                    TotalCount = totalCount,
+                    DeployTarget = _buildService.GetDeployTarget(repo)
                 },
                 IsSuccess = true,
                 StatusCode = HttpStatusCode.OK

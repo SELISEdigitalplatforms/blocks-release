@@ -77,7 +77,7 @@ public sealed class BillingGuardClient(IServiceScopeFactory scopes, IConfigurati
         }
         catch (Exception ex) when (ex is TimeoutException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
-            logger.LogWarning("Billing guard proceeds: no answer within {Timeout}. operation={Operation} tenantGroup={TenantGroup}", Timeout, operation, group);
+            logger.LogWarning(ex, "Billing guard proceeds: no answer within {Timeout}. operation={Operation} tenantGroup={TenantGroup}", Timeout, operation, group);
             return GuardOutcome.Proceed;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

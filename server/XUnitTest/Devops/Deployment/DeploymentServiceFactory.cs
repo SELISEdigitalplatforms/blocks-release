@@ -99,7 +99,7 @@ namespace XUnitTest.Devops.Deployment
                 new DASTStrategy());
 
         public LogRetrievalService LogRetrievalService() =>
-            new(BuildRepo.Object, RepoRepo.Object, PipelineRunService(),
+            new(new BuildAndRepoRepositories(BuildRepo.Object, RepoRepo.Object), PipelineRunService(),
                 MessageClient.Object, Notification.Object, DataGatewayRepo.Object);
 
         /// <summary>The real mode step over the webhook mock, so BuildService tests arrange GitHub outcomes on <see cref="Webhook"/>.</summary>
@@ -109,9 +109,8 @@ namespace XUnitTest.Devops.Deployment
         public BuildService BuildService() =>
             new(new Mock<ILogger<BuildService>>().Object,
                 new BuildAndRepoRepositories(BuildRepo.Object, RepoRepo.Object), Vcs.Object,
-                PipelineRunService(), DeploymentModeService(),
-                CustomDomainsOverride ?? CustomDomainService(), new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object),
-                BillingGuard);
+                PipelineRunService(), new DeployGates(DeploymentModeService(), BillingGuard),
+                CustomDomainsOverride ?? CustomDomainService(), new DeploymentFollowUps(MessageClient.Object, MonitorProvisioning.Object, Notification.Object));
 
         /// <summary>When set, the build and custom-domain services ask it before starting anything (billing); null = no check.</summary>
         public global::Devops.DomainService.Billing.IReleaseBillingGuard BillingGuard { get; set; }

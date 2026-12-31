@@ -1,3 +1,4 @@
+using Devops.DomainService.AnalyticsTool.Services.Sca;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -40,7 +41,7 @@ namespace XUnitTest.Devops.Deployment
         }
 
         private LogRetrievalService Service() =>
-            new(_f.BuildRepo.Object, _f.RepoRepo.Object, _f.PipelineRunService(), _f.MessageClient.Object, _f.Notification.Object,
+            new(new BuildAndRepoRepositories(_f.BuildRepo.Object, _f.RepoRepo.Object), _f.PipelineRunService(), _f.MessageClient.Object, _f.Notification.Object,
                 _f.DataGatewayRepo.Object, _logger, _reporter.Object)
             { Time = new FakeTimeProvider(Now) };
 

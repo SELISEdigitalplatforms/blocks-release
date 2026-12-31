@@ -1,3 +1,4 @@
+using Devops.DomainService.AnalyticsTool.Services.Sca;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -134,7 +135,7 @@ namespace XUnitTest.Devops.Deployment
 
         private LogRetrievalService Poller()
         {
-            var service = new LogRetrievalService(_f.BuildRepo.Object, _f.RepoRepo.Object, _runs.Object,
+            var service = new LogRetrievalService(new BuildAndRepoRepositories(_f.BuildRepo.Object, _f.RepoRepo.Object), _runs.Object,
                 _f.MessageClient.Object, _f.Notification.Object, _f.DataGatewayRepo.Object, null!);
             service.Time = _clock;
             service.Delay = wait =>

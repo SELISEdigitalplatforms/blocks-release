@@ -56,6 +56,7 @@ public static class ServiceRegistry
         services.AddScoped<IGithubWebhookService,GithubWebhookService>();
         services.AddScoped<IDeploymentModeService, DeploymentModeService>();
         services.AddScoped<DeploymentFollowUps>();
+        services.AddScoped<DeployGates>();
         services.AddScoped<LogRetrievalService>();
         // Build minutes to billing: nothing by default; the Worker registers the billing reporter.
         services.TryAddSingleton<IBuildUsageReporter, NoOpBuildUsageReporter>();

@@ -44,13 +44,11 @@ public class BuildService : IBuildService
                         BuildAndRepoRepositories repositories,
                         IVersionControlService githubService,
                         PipelineRunService pipelineRunService,
-                        IDeploymentModeService deploymentModeService,
+                        DeployGates gates,
                         IRepoCustomDomainService repoCustomDomains,
-                        DeploymentFollowUps followUps,
-                        // Optional: without it no billing check runs (every build proceeds). DI always supplies it.
-                        IReleaseBillingGuard? billingGuard = null)
+                        DeploymentFollowUps followUps)
     {
-        _billingGuard = billingGuard;
+        _billingGuard = gates.Billing;
         _notificationService = followUps.Notifications;
         _monitorProvisioningService = followUps.MonitorProvisioning;
         _logger = logger;
@@ -59,7 +57,7 @@ public class BuildService : IBuildService
         _repoCustomDomains = repoCustomDomains;
         _githubService = githubService;
         _pipelineRunService = pipelineRunService;
-        _deploymentModeService = deploymentModeService;
+        _deploymentModeService = gates.Mode;
         _messageClient = followUps.MessageClient;
     }
 

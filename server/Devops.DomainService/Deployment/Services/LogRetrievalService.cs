@@ -10,6 +10,7 @@ using Devops.DomainService.Deployment.Models.Request;
 using Blocks.Genesis;
 using Devops.DomainService.AnalyticsTool.Models;
 using Devops.DomainService.AnalyticsTool.Services.Capture;
+using Devops.DomainService.AnalyticsTool.Services.Sca;
 using System.Threading.Tasks;
 using Devops.DomainService.DataGatewayDeployment.Services;
 using Microsoft.Extensions.Logging;
@@ -62,8 +63,7 @@ public class LogRetrievalService
     internal TimeProvider Time { get; set; } = TimeProvider.System;
 
     public LogRetrievalService(
-                                IBuildRepository buildRepository,
-                                IRepoRepository repoRepository,
+                                BuildAndRepoRepositories repositories,
                                 PipelineRunService pipelineRunService,
                                 IMessageClient messageClient,
                                 INotificationService notificationService,
@@ -72,8 +72,8 @@ public class LogRetrievalService
                                 IBuildUsageReporter? usageReporter = null
                                )
     {
-        _buildRepository = buildRepository;
-        _repoRepository = repoRepository;
+        _buildRepository = repositories.Builds;
+        _repoRepository = repositories.Repos;
         _pipelineRunService = pipelineRunService;
         _messageClient = messageClient;
         _notificationService = notificationService;
@@ -625,20 +625,7 @@ public class LogRetrievalService
 
             if (build != null)
             {
-                Repo repo = await _repoRepository.GetRepo(build.RepoId, tenantId);
-                if (repo != null)
-                {
-                    var repoUpdate = new RepoUpdateRequest()
-                    {
-                        RepoId = repo.ItemId,
-                        LastDeploymentStatus = finalStatus
-                    };
-                    await _repoRepository.UpdateRepo(repoUpdate, tenantId);
-                    // From the first success on, the user can no longer switch between static site and container.
-                    if (finalStatus == EventStatus.SUCCEEDED && !repo.DeployTargetLocked
-                        && !await _repoRepository.LockDeployTargetAsync(repo.ItemId, tenantId))
-                        Console.WriteLine($"The deploy target of repository {repo.ItemId} was not locked.");
-                }
+                await UpdateRepoDeploymentStatusAsync(build.RepoId, tenantId, finalStatus);
 
                 var succeeded = finalStatus == EventStatus.SUCCEEDED;
                 var recipients = await NotificationService.ResolveRecipientsAsync(_repoRepository, _logger, tenantId, build.CreatedBy);
@@ -657,6 +644,25 @@ public class LogRetrievalService
         {
             Console.WriteLine($"Error updating deploymentStatus for {pipelineRunName}: {ex.Message}");
         }
+    }
+
+    /// <summary>Stores the deployment's result on the repo, if it still exists, and locks its deploy target after a success.</summary>
+    private async Task UpdateRepoDeploymentStatusAsync(string repoId, string tenantId, string finalStatus)
+    {
+        Repo repo = await _repoRepository.GetRepo(repoId, tenantId);
+        if (repo == null)
+            return;
+
+        var repoUpdate = new RepoUpdateRequest()
+        {
+            RepoId = repo.ItemId,
+            LastDeploymentStatus = finalStatus
+        };
+        await _repoRepository.UpdateRepo(repoUpdate, tenantId);
+        // From the first success on, the user can no longer switch between static site and container.
+        if (finalStatus == EventStatus.SUCCEEDED && !repo.DeployTargetLocked
+            && !await _repoRepository.LockDeployTargetAsync(repo.ItemId, tenantId))
+            Console.WriteLine($"The deploy target of repository {repo.ItemId} was not locked.");
     }
 
     /// <summary>Reports the build's minutes to billing; a failure is logged and never fails the status update.</summary>

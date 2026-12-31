@@ -25,7 +25,9 @@ export const SUBSCRIPTION_USAGE_PATH = "/app/project/subscription-usage";
 export const subscriptionUsagePath = (): string => {
   const { selectedTenantGroup, selectedProject } = useProjectStore.getState();
   const projectId = selectedTenantGroup || selectedProject?.tenantGroupId;
-  return projectId ? `/app/project/${encodeURIComponent(projectId)}/subscription-usage` : SUBSCRIPTION_USAGE_PATH;
+  return projectId
+    ? `/app/project/${encodeURIComponent(projectId)}/subscription-usage`
+    : SUBSCRIPTION_USAGE_PATH;
 };
 
 /** True when `errors` (an `HttpError.errors`) is a billing refusal: a non-blank message under `billing`. */
@@ -45,12 +47,13 @@ export const billingRefusalMessage = (errors: unknown): string | undefined =>
  * unlike `BLOCKS_OS_BASE_URL`, which is the OS host the app launcher signs in against.
  */
 export const getSubscriptionUsageUrl = (): string | null => {
-  const osUrl = getRuntimeEnv("BLOCKS_OS_URL").trim().replace(/\/+$/, "");
+  let osUrl = getRuntimeEnv("BLOCKS_OS_URL").trim();
+  while (osUrl.endsWith("/")) osUrl = osUrl.slice(0, -1);
   return osUrl ? `${osUrl}${subscriptionUsagePath()}` : null;
 };
 
 /** Opens the OS console's Subscription & usage page in this tab; does nothing without an OS console URL. */
 export const openSubscriptionUsage = (): void => {
   const url = getSubscriptionUsageUrl();
-  if (url) window.location.assign(url);
+  if (url) globalThis.location.assign(url);
 };

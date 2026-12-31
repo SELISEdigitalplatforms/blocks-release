@@ -37,13 +37,20 @@ describe("subscription usage URL", () => {
   it("is the selected project's page when a project is selected", () => {
     vi.stubEnv("BLOCKS_OS_URL", "https://os.example.test");
     useProjectStore.setState({ selectedTenantGroup: "group-1" });
-    expect(getSubscriptionUsageUrl()).toBe("https://os.example.test/app/project/group-1/subscription-usage");
+    expect(getSubscriptionUsageUrl()).toBe(
+      "https://os.example.test/app/project/group-1/subscription-usage",
+    );
   });
 
-  it("is built on BLOCKS_OS_URL with a trailing slash trimmed", () => {
-    vi.stubEnv("BLOCKS_OS_URL", "https://os.example.test/");
-    expect(getSubscriptionUsageUrl()).toBe("https://os.example.test/app/project/subscription-usage");
-  });
+  it.each(["https://os.example.test/", "https://os.example.test//"])(
+    "is built on BLOCKS_OS_URL with trailing slashes trimmed (%s)",
+    (osUrl) => {
+      vi.stubEnv("BLOCKS_OS_URL", osUrl);
+      expect(getSubscriptionUsageUrl()).toBe(
+        "https://os.example.test/app/project/subscription-usage",
+      );
+    },
+  );
 
   it("is null when no OS console URL is configured", () => {
     vi.stubEnv("BLOCKS_OS_URL", "");
@@ -53,7 +60,10 @@ describe("subscription usage URL", () => {
   it("opens in this tab, and does nothing without a URL", () => {
     const assign = vi.fn();
     const original = window.location;
-    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
+    Object.defineProperty(window, "location", {
+      configurable: true,
+      value: { ...original, assign },
+    });
     try {
       vi.stubEnv("BLOCKS_OS_URL", "https://os.example.test");
       openSubscriptionUsage();
